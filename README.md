@@ -27,7 +27,17 @@ Tap the big mic and say the whole deal in one sentence, e.g. *"Enakku indha orde
 
 ## Environment Variables
 
-Optional placeholders are documented in `.env.example`. The prototype runs completely offline/locally without setting any secret keys.
+No key is required: without one, voice input uses the offline rule-based parser. Deal math always runs locally. Variables are documented in `.env.example`.
+
+## AI Voice Understanding (Vercel)
+
+1. Import this repo into Vercel (framework preset: Vite).
+2. In **Settings → Environment Variables**, add `ANTHROPIC_API_KEY`. Do not use a `VITE_` prefix.
+3. Deploy (redeploy after changing variables), then speak a deal. The status line shows `AI understanding` or `offline parser`.
+
+To test locally, run `vercel dev` with the key in `.env`. `npm run dev` and Docker do not serve `/api`, so they use the offline parser.
+
+With AI enabled, the spoken transcript is sent to Anthropic's API. Follow-up answers are still parsed locally. The endpoint has only a basic per-instance rate limit and origin check, so set a spend limit on your API account.
 
 ## Notes
 

@@ -1,4 +1,4 @@
-import React, { useMemo, useState, useEffect } from 'react';
+import React, { useMemo, useState, useEffect, useRef } from 'react';
 import {
   Mic,
   MicOff,
@@ -34,12 +34,12 @@ import {
   extractFromPurchaseOrderText,
 } from './engine/voiceParser';
 import {
-  parseDealUtterance,
   parseFollowUp,
   buildReadBack,
   followUpQuestion,
   detectLanguageCommand,
 } from './engine/voiceAssistant';
+import { understandDeal } from './engine/aiExtract';
 import {
   DEMO_PRESETS,
   INITIAL_WHOLESALE_BUYERS,
@@ -112,10 +112,6 @@ function parseCsvLine(line) {
 export default function App() {
   const [activeTab, setActiveTab] = useState('dealcheck');
   const [language, setLanguage] = useState('en');
-
-  // Optional API key check (runs 100% deterministically even when unset)
-  const optionalLlmKey = import.meta.env.VITE_OPTIONAL_LLM_API_KEY;
-  const hasOptionalKey = Boolean(optionalLlmKey && !optionalLlmKey.includes('your_optional'));
 
   // Core DealCheck state (pre-filled with Demo 1 so judges see value immediately)
   const [form, setForm] = useState({
@@ -219,20 +215,27 @@ export default function App() {
     }
   };
 
-  const handleBusinessUtterance = (transcript) => {
+  const utteranceId = useRef(0); // ignores replies to older utterances
+
+  const handleBusinessUtterance = async (transcript) => {
+    const id = ++utteranceId.current;
     const switchTo = detectLanguageCommand(transcript);
     if (switchTo) {
       setLanguage(switchTo);
       setVoiceFeedback(`Language changed to ${LANG_CONFIG[switchTo].label}.`);
       return;
     }
-    const parsed = parseDealUtterance(transcript);
+    setVoiceSession(null);
+    setVoiceFeedback(`Understanding "${transcript}"…`);
+    const { parsed, source } = await understandDeal(transcript);
+    if (id !== utteranceId.current) return;
     if (!parsed.found) {
       setVoiceFeedback(`Heard "${transcript}" but found no amounts. Try: "Order value 80,000, raw material 40,000, labour 15,000".`);
       return;
     }
     const stage = parsed.needsFollowUp ? 'followup' : 'confirm';
     setVoiceSession({ stage, parsed, transcript });
+    setVoiceFeedback(`Heard "${transcript}" (${source === 'ai' ? 'AI understanding' : 'offline parser'}). Please check the numbers.`);
     speak(stage === 'followup' ? followUpQuestion(language) : buildReadBack(parsed, language));
   };
 
@@ -556,15 +559,11 @@ export default function App() {
 
             {/* Transparent Zero-API-Key Status */}
             <span
-              title="Core math, 45-day MSMED rules, and browser voice run locally without any paid API keys."
-              className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-medium ${
-                hasOptionalKey
-                  ? 'bg-emerald-100 text-emerald-800'
-                  : 'bg-slate-100 text-slate-700'
-              }`}
+              title="Deal math and 45-day MSMED rules run locally. AI is only used to understand spoken sentences, when configured."
+              className="inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-medium bg-slate-100 text-slate-700"
             >
               <KeyRound className="h-3 w-3" />
-              {hasOptionalKey ? 'Optional LLM Key Set' : 'Deterministic Engine (No Key Needed)'}
+              Deterministic Deal Math
             </span>
           </div>
         </div>

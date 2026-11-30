@@ -76,6 +76,11 @@ export function parseDealUtterance(rawText) {
   const adv = text.match(ADV_RE);
   if (adv) { p.advancePercent = Math.min(100, parseInt(adv[1], 10)); text = text.replace(ADV_RE, ' '); }
   Object.assign(p, pairFields(text, ['rawMaterial', 'labour', 'transport', 'electricity', 'other', 'totalCost', 'orderValue']));
+  return finalizeParsed(p);
+}
+
+/** Adds derived values to extracted fields (shared by the offline and AI parsers). */
+export function finalizeParsed(p) {
   p.expectedCost = totalCost(p);
   p.hasBreakdown = ['rawMaterial', 'labour', 'transport', 'electricity'].filter((k) => p[k] !== undefined).length >= 2;
   p.needsFollowUp =
