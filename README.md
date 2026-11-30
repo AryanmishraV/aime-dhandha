@@ -17,6 +17,10 @@ Then open **http://localhost:3000** in your browser.
 
 Tap the big mic and say the whole deal in one sentence, e.g. *"Enakku indha order profitable ah irukkuma? Raw material cost 40,000, labour cost 15,000, order value 80,000."* AIME shows live transcription, reads the numbers back for confirmation, asks for missing transport/electricity costs instead of guessing, then shows a result card (revenue, expenses, profit, margin, minimum safe price, risks) and speaks the verdict. Languages: English, Hindi, Tamil, Telugu, Hinglish. Say *"switch to Tamil"* to change language by voice.
 
+After a verdict, AIME asks whether to change a cost (say e.g. *"labour 20,000"*), get the safe price message, or check another order. A spoken welcome plays from the **Hear welcome** button.
+
+**Voice calculators** (ask by voice or tap a button; AIME asks for each figure and also accepts typed numbers): trip cost (distance × rate + tolls), stock check (stock against daily use), and workforce cost (workers × daily wage × days). They use only the figures you give and run offline.
+
 ## Core Capabilities Implemented
 
 1. **Voice QuickStart (Tamil · Hindi · English):** Answer 3 questions (order value, cost, payment days) using browser Web Speech API (`en-IN`, `ta-IN`, `hi-IN`) with forgiving Indian currency parsing (`lakh`, `thousand`, `days`) and manual fallbacks.

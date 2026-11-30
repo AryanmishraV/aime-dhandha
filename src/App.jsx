@@ -40,6 +40,18 @@ import {
   detectLanguageCommand,
 } from './engine/voiceAssistant';
 import { understandDeal } from './engine/aiExtract';
+import { parseDealUtterance, totalCost } from './engine/voiceAssistant';
+import {
+  MODULES,
+  t5,
+  detectModule,
+  startModule,
+  nextSlot,
+  slotQuestion,
+  answerSlot,
+  moduleResult,
+  detectAfterIntent,
+} from './engine/voiceModules';
 import { makeT } from './i18n/labels';
 import {
   DEMO_PRESETS,
@@ -191,6 +203,7 @@ export default function App() {
   };
 
   const listenOnce = (onText) => {
+    window.speechSynthesis?.cancel(); // don't let the mic hear AIME's own voice
     const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
     if (!SR) {
       setVoiceFeedback('Speech recognition is not available in this browser. Use Chrome/Edge, or type below.');
@@ -227,6 +240,13 @@ export default function App() {
       setVoiceFeedback(`Language changed to ${LANG_CONFIG[switchTo].label}.`);
       return;
     }
+    const moduleId = detectModule(transcript);
+    if (moduleId) {
+      openModule(moduleId, transcript);
+      return;
+    }
+    setCalc(null);
+    setVoiceBreakdown(null);
     setVoiceSession(null);
     setVoiceFeedback(`Understanding "${transcript}"…`);
     const { parsed, source } = await understandDeal(transcript);
@@ -254,20 +274,118 @@ export default function App() {
     setVoiceSession((prev) => (prev ? { ...prev, stage: 'confirm', skipped: true, parsed: { ...prev.parsed, needsFollowUp: false } } : prev));
   };
 
+  // Applies confirmed figures, then speaks the verdict and asks what to do next.
+  const applyDeal = (parsed, skipped) => {
+    const nextForm = {
+      ...form,
+      orderValue: parsed.orderValue ?? form.orderValue,
+      expectedCost: parsed.expectedCost || form.expectedCost,
+      creditDays: parsed.creditDays ?? form.creditDays,
+      advancePercent: parsed.advancePercent ?? form.advancePercent,
+      hasDetailedCosts: Boolean(parsed.hasBreakdown) && !skipped,
+    };
+    setForm(nextForm);
+    setVoiceBreakdown({ ...parsed, skipped, missingExtras: Boolean(skipped) || (parsed.transport === undefined && parsed.electricity === undefined) });
+    speak(`${buildSpokenSummary(runDealCheck(nextForm), language)} ${t5('afterAsk', language)}`);
+  };
+
   const confirmVoiceInputs = () => {
     if (!voiceSession) return;
-    const { parsed, skipped } = voiceSession;
-    setForm((prev) => ({
-      ...prev,
-      orderValue: parsed.orderValue ?? prev.orderValue,
-      expectedCost: parsed.expectedCost || prev.expectedCost,
-      creditDays: parsed.creditDays ?? prev.creditDays,
-      advancePercent: parsed.advancePercent ?? prev.advancePercent,
-      hasDetailedCosts: Boolean(parsed.hasBreakdown) && !skipped,
-    }));
-    setVoiceBreakdown({ ...parsed, missingExtras: Boolean(skipped) || (parsed.transport === undefined && parsed.electricity === undefined) });
+    applyDeal(voiceSession.parsed, voiceSession.skipped);
     setVoiceSession(null);
     setVoiceFeedback('Confirmed. Result is below.');
+  };
+
+  // Voice calculators: trip cost, stock check, workforce cost
+  const [calc, setCalc] = useState(null);
+  const [calcInput, setCalcInput] = useState('');
+
+  const say = (text) => {
+    setVoiceFeedback(text);
+    speak(text);
+  };
+
+  const openModule = (id, utterance = '') => {
+    utteranceId.current += 1;
+    setVoiceSession(null);
+    setVoiceBreakdown(null);
+    setCalcInput('');
+    const state = startModule(id, utterance);
+    setCalc(state);
+    say(slotQuestion(state, language));
+  };
+
+  const handleModuleAnswer = (transcript) => {
+    const switchTo = detectLanguageCommand(transcript);
+    if (switchTo) {
+      setLanguage(switchTo);
+      setVoiceFeedback(`Language changed to ${LANG_CONFIG[switchTo].label}.`);
+      return;
+    }
+    const state = answerSlot(calc, transcript);
+    if (!state) {
+      say(t5('needNumber', language) + slotQuestion(calc, language));
+      return;
+    }
+    setCalcInput('');
+    setCalc(state);
+    say(nextSlot(state) ? slotQuestion(state, language) : moduleResult(state, language).summary);
+  };
+
+  // After a verdict: change a cost, get the safe price message, or check another order
+  const doAfterAction = (action) => {
+    if (action === 'another') {
+      setVoiceBreakdown(null);
+      say(t5('sayOrder', language));
+    } else if (action === 'change') {
+      say(t5('sayChange', language));
+    } else {
+      document.getElementById('negotiation')?.scrollIntoView({ behavior: 'smooth' });
+      say(t5('messageReady', language).replace('{price}', formatINR(result.recommendations?.minSafePrice || 0)));
+    }
+  };
+
+  const handleAfterDecision = (transcript) => {
+    if (detectLanguageCommand(transcript) || detectModule(transcript)) {
+      handleBusinessUtterance(transcript);
+      return;
+    }
+    const said = parseDealUtterance(transcript);
+    const costKeys = ['rawMaterial', 'labour', 'transport', 'electricity', 'other'];
+    const changed = Object.fromEntries(
+      ['orderValue', ...costKeys, 'totalCost', 'creditDays', 'advancePercent']
+        .filter((k) => said[k] !== undefined)
+        .map((k) => [k, said[k]])
+    );
+    const changedCost = costKeys.some((k) => k in changed);
+    if ('orderValue' in changed && (changedCost || 'totalCost' in changed)) {
+      handleBusinessUtterance(transcript); // a complete new order
+      return;
+    }
+    if (Object.keys(changed).length === 0) {
+      const action = detectAfterIntent(transcript);
+      if (action) doAfterAction(action);
+      else say(t5('notUnderstood', language));
+      return;
+    }
+    const usedTotalOnly = voiceBreakdown.totalCost !== undefined && !costKeys.some((k) => voiceBreakdown[k] !== undefined);
+    if (changedCost && usedTotalOnly) {
+      say(t5('sayTotal', language));
+      return;
+    }
+    const merged = { ...voiceBreakdown, ...changed };
+    if ('totalCost' in changed) costKeys.forEach((k) => delete merged[k]);
+    else if (changedCost) delete merged.totalCost;
+    merged.expectedCost = totalCost(merged) || voiceBreakdown.expectedCost;
+    setVoiceFeedback(`Updated from "${transcript}". Result is below.`);
+    applyDeal(merged, voiceBreakdown.skipped && !('transport' in changed || 'electricity' in changed));
+  };
+
+  const onMicTap = () => {
+    if (voiceSession?.stage === 'followup') return listenOnce(handleFollowUpReply);
+    if (calc && nextSlot(calc)) return listenOnce(handleModuleAnswer);
+    if (voiceBreakdown && !voiceSession) return listenOnce(handleAfterDecision);
+    return listenOnce(handleBusinessUtterance);
   };
 
   // Web Speech Recognition (Voice QuickStart)
@@ -336,6 +454,8 @@ export default function App() {
   };
 
   const applyPreset = (preset) => {
+    setVoiceBreakdown(null);
+    setVoiceSession(null);
     setForm((prev) => ({ ...prev, ...preset.data }));
     if (preset.data.availableCash !== '' || preset.data.buyerPastDueAmount !== '') {
       setShowOptionalContext(true);
@@ -642,10 +762,16 @@ export default function App() {
               <section className="space-y-4 lg:col-span-5">
                 {/* Voice assistant: speak the whole deal in one sentence */}
                 <div className="rounded-2xl border-2 border-indigo-200 bg-gradient-to-br from-indigo-50 to-white p-4 shadow-sm">
+                  <div className="mb-3 rounded-xl bg-white p-3 text-xs text-slate-700">
+                    <p>{t5('welcome', language)}</p>
+                    <button type="button" onClick={() => speak(t5('welcome', language))} className="mt-2 inline-flex items-center gap-1 rounded-lg border border-indigo-200 bg-indigo-50 px-2.5 py-1.5 font-semibold text-indigo-700">
+                      <Volume2 className="h-3.5 w-3.5" /> {t5('hearWelcome', language)}
+                    </button>
+                  </div>
                   <div className="flex items-center gap-3">
                     <button
                       type="button"
-                      onClick={() => listenOnce(voiceSession?.stage === 'followup' ? handleFollowUpReply : handleBusinessUtterance)}
+                      onClick={onMicTap}
                       aria-label="Speak"
                       className={`flex h-16 w-16 shrink-0 items-center justify-center rounded-full text-white shadow-lg transition ${
                         assistantListening ? 'animate-pulse bg-rose-600' : 'bg-indigo-600 hover:bg-indigo-700'
@@ -662,6 +788,44 @@ export default function App() {
                       </p>
                     </div>
                   </div>
+
+                  <div className="mt-3 flex flex-wrap gap-2">
+                    {Object.entries(MODULES).map(([id, m]) => (
+                      <button key={id} type="button" onClick={() => openModule(id)} className="rounded-full border border-slate-200 bg-white px-3 py-1 text-xs font-semibold text-slate-700">
+                        {m.title[language] || m.title.en}
+                      </button>
+                    ))}
+                  </div>
+
+                  {voiceFeedback && (
+                    <p className="mt-3 rounded-lg bg-indigo-100 px-3 py-2 text-xs font-medium text-indigo-900" aria-live="polite">
+                      {voiceFeedback}
+                    </p>
+                  )}
+
+                  {calc && (
+                    <div className="mt-3 rounded-xl border border-slate-200 bg-white p-3 text-xs text-slate-800">
+                      <p className="text-sm font-bold">{MODULES[calc.id].title[language] || MODULES[calc.id].title.en}</p>
+                      {nextSlot(calc) ? (
+                        <form
+                          className="mt-1"
+                          onSubmit={(e) => { e.preventDefault(); handleModuleAnswer(calcInput); }}
+                        >
+                          <p className="font-semibold">{slotQuestion(calc, language)}</p>
+                          <div className="mt-2 flex gap-2">
+                            <input inputMode="decimal" value={calcInput} onChange={(e) => setCalcInput(e.target.value)} placeholder={t5('typeAnswer', language)} className="w-full rounded-lg border border-slate-300 px-2.5 py-1.5" />
+                            <button type="submit" className="rounded-lg bg-indigo-600 px-3 py-1.5 font-semibold text-white">{t5('next', language)}</button>
+                          </div>
+                        </form>
+                      ) : (
+                        <div className="mt-1">
+                          <p className="text-sm font-semibold">{moduleResult(calc, language).summary}</p>
+                          {moduleResult(calc, language).lines.map((line) => (<p key={line} className="text-slate-500">{line}</p>))}
+                        </div>
+                      )}
+                      <button type="button" onClick={() => { setCalc(null); setVoiceFeedback(''); }} className="mt-2 rounded-lg border border-slate-300 px-3 py-1.5 font-semibold">{t5('close', language)}</button>
+                    </div>
+                  )}
 
                   {voiceSession && (
                     <div className="mt-3 rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">
@@ -705,6 +869,14 @@ export default function App() {
                       <button type="button" onClick={speakVerdict} className="mt-2 inline-flex items-center gap-1 rounded-lg border border-indigo-200 bg-indigo-50 px-2.5 py-1.5 font-semibold text-indigo-700">
                         <Volume2 className="h-3.5 w-3.5" /> {t('Speak verdict')}
                       </button>
+                      <p className="mt-3 font-semibold">{t5('afterAsk', language)}</p>
+                      <div className="mt-2 flex flex-wrap gap-2">
+                        {[['change', 'changeCost'], ['message', 'safeMessage'], ['another', 'anotherOrder']].map(([action, key]) => (
+                          <button key={action} type="button" onClick={() => doAfterAction(action)} className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 font-semibold">
+                            {t5(key, language)}
+                          </button>
+                        ))}
+                      </div>
                     </div>
                   )}
                 </div>
@@ -1249,7 +1421,7 @@ export default function App() {
 
                 {/* WhatsApp Negotiation Assistant */}
                 {negotiationMessage && (
-                  <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
+                  <div id="negotiation" className="scroll-mt-16 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
                     <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
                       <h3 className="text-sm font-bold text-slate-900">
                         {t('WhatsApp Negotiation Message')} ({LANG_CONFIG[language].label})
