@@ -1191,7 +1191,7 @@ export default function App() {
                           Live What-If Simulator
                         </h3>
                       </div>
-                      {result.verdict !== 'ACCEPT' && (
+                      {result.verdict !== 'ACCEPT' && result.metrics.netProfitAfterFinance > 0 && (
                         <button
                           type="button"
                           onClick={applyRecommendedTerms}

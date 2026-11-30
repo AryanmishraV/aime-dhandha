@@ -31,6 +31,20 @@ export function buildNegotiationMessage(result, language = 'en', customerName = 
     return messages[language] || messages.en;
   }
 
+  // No advance: leave the advance clause out instead of saying "0% advance".
+  if (advPct === 0) {
+    const od = (text) => (recommendations.clearOverdueFirst ? text : '');
+    const due = (later, onDelivery) => (safeDays > 0 ? later : onDelivery);
+    const messages = {
+      en: `Hello ${name}, thank you for the ${orderStr} order. ${od(`Kindly clear the pending overdue balance of ${overdueStr} first. `)}We can confirm it with payment of ${orderStr} ${due(`within ${safeDays} days`, 'on delivery')}.`,
+      ta: `வணக்கம் ${name}, ${orderStr} ஆர்டருக்கு நன்றி. ${od(`முதலில் நிலுவையில் உள்ள ${overdueStr} தொகையைத் தீர்க்க வேண்டுகிறோம். `)}${orderStr} தொகையை ${due(`${safeDays} நாட்களுக்குள்`, 'டெலிவரியின் போது')} செலுத்தினால் ஆர்டரை உறுதி செய்யலாம்.`,
+      te: `నమస్కారం ${name}, ${orderStr} ఆర్డర్‌కి ధన్యవాదాలు. ${od(`ముందుగా బకాయి ${overdueStr} చెల్లించగలరు. `)}${orderStr} మొత్తాన్ని ${due(`${safeDays} రోజుల్లో`, 'డెలివరీ సమయంలో')} చెల్లిస్తే ఆర్డర్ నిర్ధారిస్తాము.`,
+      hi: `नमस्ते ${name}, ${orderStr} के ऑर्डर के लिए धन्यवाद। ${od(`कृपया पहले बकाया ${overdueStr} का भुगतान क्लियर कर दें। `)}${due(`${safeDays} दिनों के भीतर`, 'डिलीवरी पर')} ${orderStr} के भुगतान पर हम ऑर्डर कन्फर्म कर सकते हैं।`,
+      hg: `Hello ${name}, ${orderStr} ke order ke liye thank you. ${od(`Pehle pending ${overdueStr} clear kar dein. `)}${due(`${safeDays} din ke andar`, 'Delivery par')} ${orderStr} payment par hum order confirm kar sakte hain.`,
+    };
+    return messages[language] || messages.en;
+  }
+
   if (language === 'ta') {
     const overdueClause = recommendations.clearOverdueFirst
       ? `முதலில் நிலுவையில் உள்ள ${overdueStr} தொகையைத் தீர்க்க வேண்டுகிறோம். `
