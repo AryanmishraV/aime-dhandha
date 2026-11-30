@@ -103,6 +103,15 @@ LANG_CONFIG.hg = {
   q3: '3. Customer kitne din mein payment karega? (jaise "60 days")',
 };
 
+// Picks the installed speech voice for a locale such as 'ta-IN', or any voice in that language.
+function findVoice(locale) {
+  const voices = window.speechSynthesis?.getVoices?.() || [];
+  const want = locale.toLowerCase();
+  const base = want.split('-')[0];
+  const norm = (v) => v.lang.replace('_', '-').toLowerCase();
+  return voices.find((v) => norm(v) === want) || voices.find((v) => norm(v).split('-')[0] === base);
+}
+
 const STORAGE_KEY = 'aime_dhandha_saved_deals_v1';
 
 // Splits one CSV line, respecting "quoted, fields" and "" escapes.
@@ -201,9 +210,18 @@ export default function App() {
 
   const speak = (text, lang = language) => {
     if (!window.speechSynthesis || !text) return;
+    const locale = LANG_CONFIG[lang].speechLocale;
+    const voice = findVoice(locale);
+    // Voices load late. Once they have loaded and none matches, a fallback English voice would
+    // skip the native script and say only "AIME". Say so on screen instead of speaking nonsense.
+    if (window.speechSynthesis.getVoices().length > 0 && !voice) {
+      setVoiceFeedback(msg('noVoice', lang, { lang: LANG_CONFIG[lang].label }));
+      return;
+    }
     window.speechSynthesis.cancel();
     const utter = new SpeechSynthesisUtterance(text);
-    utter.lang = LANG_CONFIG[lang].speechLocale;
+    utter.lang = locale;
+    if (voice) utter.voice = voice;
     utter.rate = 0.96;
     window.speechSynthesis.speak(utter);
   };
@@ -227,7 +245,7 @@ export default function App() {
         setVoiceFeedback(`"${text}"`);
         if (event.results[event.results.length - 1].isFinal) onText(text);
       };
-      rec.onerror = () => setVoiceFeedback(msg('micIssue', language));
+      rec.onerror = (e) => setVoiceFeedback(`${msg('micIssue', language)} (${e.error || 'error'})`);
       rec.onend = () => setAssistantListening(false);
       rec.start();
     } catch {
@@ -238,7 +256,16 @@ export default function App() {
 
   // Spoken welcome on opening. Some browsers block sound until a tap; the button still works.
   useEffect(() => {
-    speak(t5('welcome', language));
+    const synth = window.speechSynthesis;
+    if (!synth) return undefined;
+    const welcome = () => speak(t5('welcome', language));
+    if (synth.getVoices().length > 0) {
+      welcome();
+      return undefined;
+    }
+    // Voices load late; speaking before they are ready picks a fallback voice.
+    synth.addEventListener?.('voiceschanged', welcome, { once: true });
+    return () => synth.removeEventListener?.('voiceschanged', welcome);
   }, []);
 
   const utteranceId = useRef(0); // ignores replies to older utterances
@@ -489,8 +516,8 @@ export default function App() {
         setListeningField(null);
       };
 
-      recognition.onerror = () => {
-        setVoiceFeedback(msg('micIssue', language));
+      recognition.onerror = (e) => {
+        setVoiceFeedback(`${msg('micIssue', language)} (${e.error || 'error'})`);
         setListeningField(null);
       };
 
@@ -506,14 +533,7 @@ export default function App() {
   };
 
   // Web Speech Synthesis (Speak Verdict)
-  const speakVerdict = () => {
-    if (!window.speechSynthesis || !spokenSummary) return;
-    window.speechSynthesis.cancel();
-    const utter = new SpeechSynthesisUtterance(spokenSummary);
-    utter.lang = LANG_CONFIG[language].speechLocale;
-    utter.rate = 0.96;
-    window.speechSynthesis.speak(utter);
-  };
+  const speakVerdict = () => speak(spokenSummary, language);
 
   const applyPreset = (preset) => {
     setVoiceBreakdown(null);

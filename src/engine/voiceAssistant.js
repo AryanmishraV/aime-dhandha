@@ -1,6 +1,6 @@
 // Layer 1b: Multi-field voice understanding, read-back and follow-up questions.
 // Deterministic (no LLM): English, Hindi, Tamil, Telugu and Hinglish keywords, code-switching friendly.
-import { parseIndianAmount } from './voiceParser.js';
+import { parseIndianAmount, nativeWordsToDigits, AMOUNT_UNITS } from './voiceParser.js';
 
 const KEYWORDS = {
   orderValue: ['order value', 'order amount', 'po value', 'selling price', 'sale value', 'order', 'ऑर्डर', 'ஆர்டர்', 'ఆర్డర్'],
@@ -12,7 +12,7 @@ const KEYWORDS = {
   totalCost: ['total cost', 'total expenses', 'total expense', 'expected cost', 'kharcha', 'kharch', 'खर्च', 'செலவு', 'ఖర్చు'],
 };
 
-const AMOUNT = '(?:₹|rs\\.?\\s*)?\\d[\\d,]*(?:\\.\\d+)?\\s*(?:lakhs?|lacs?|thousand|hazaar|hazar|crores?|cr|k)?(?![a-z])';
+const AMOUNT = `(?:₹|rs\\.?\\s*)?\\d[\\d,]*(?:\\.\\d+)?\\s*(?:${AMOUNT_UNITS})?(?![a-z])`;
 const escape = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 /**
@@ -22,7 +22,8 @@ const escape = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 function pairFields(text, keys) {
   const kws = [];
   for (const key of keys) {
-    for (const word of [...KEYWORDS[key]].sort((x, y) => y.length - x.length)) {
+    for (const raw of [...KEYWORDS[key]].sort((x, y) => y.length - x.length)) {
+      const word = raw.normalize('NFC'); // the text is NFC too, so nukta letters like ज़ match
       for (const m of text.matchAll(new RegExp(escape(word), 'gi'))) {
         const s = m.index, e = s + word.length;
         if (!kws.some((k) => s < k.e && e > k.s)) kws.push({ key, s, e });
@@ -65,11 +66,11 @@ export function totalCost(p) {
   return ['rawMaterial', 'labour', 'transport', 'electricity', 'other'].reduce((s, k) => s + (p[k] || 0), 0);
 }
 
-const DAYS_RE = /(\d+)\s*(?:days?|din|दिन|நாள்|நாட்கள்|రోజులు)/;
+const DAYS_RE = /(\d+)\s*(?:days?|din|दिनों|दिन|நாட்களில்|நாட்கள்|நாள்|రోజుల్లో|రోజులు|రోజు)/;
 const ADV_RE = /(\d+)\s*(?:%|percent|pratishat|प्रतिशत|சதவீதம்|శాతం)\s*(?:advance|एडवांस|முன்பணம்|అడ్వాన్స్)?/;
 
 export function parseDealUtterance(rawText) {
-  let text = String(rawText || '').toLowerCase();
+  let text = nativeWordsToDigits(String(rawText || '').toLowerCase());
   const p = {};
   const days = text.match(DAYS_RE);
   if (days) { p.creditDays = parseInt(days[1], 10); text = text.replace(DAYS_RE, ' '); }
@@ -104,7 +105,7 @@ export const missingExtras = (p) => ['transport', 'electricity'].filter((k) => p
 
 /** Adds a follow-up answer without overwriting figures with an assumed zero. Null if nothing usable. */
 export function mergeFollowUp(parsed, rawText) {
-  const text = String(rawText || '').toLowerCase();
+  const text = nativeWordsToDigits(String(rawText || '').toLowerCase());
   const open = missingExtras(parsed);
   let reply = parseFollowUp(text);
   if (NONE.test(text) && !/\d/.test(text)) reply = Object.fromEntries(open.map((k) => [k, 0]));
@@ -122,7 +123,7 @@ export function mergeFollowUp(parsed, rawText) {
 const NONE = /\b(none|no|zero|nothing|nil|nahi|nahin|illai|illa|ledu)\b|இல்லை|नहीं|లేదు/i;
 
 export function parseFollowUp(rawText) {
-  const text = String(rawText || '').toLowerCase();
+  const text = nativeWordsToDigits(String(rawText || '').toLowerCase());
   if (NONE.test(text) && !/\d/.test(text)) return { transport: 0, electricity: 0 };
   const out = pairFields(text, ['transport', 'electricity']);
   if (out.transport === undefined && out.electricity === undefined) {

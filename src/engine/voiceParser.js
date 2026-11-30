@@ -21,6 +21,51 @@ const WORD_NUMBERS = {
 
 const TENS = new Set([20, 30, 40, 50, 60, 70, 80, 90]);
 
+// Units in English, Hindi, Tamil and Telugu. Longer spellings come first.
+const nfc = (s) => s.normalize('NFC');
+const LAKH = nfc('lakhs|lakh|lacs|lac|latcham|लाख|லட்சத்து|லட்சம்|லட்ச|లక్షలు|లక్ష');
+const THOUSAND = nfc('thousand|hazaar|hazar|हज़ार|हजार|ஆயிரத்து|ஆயிரம்|వెయ్యి|వేలు|వేల|k');
+const CRORE = nfc('crores|crore|cr|करोड़|करोड|கோடி|కోటి');
+/** Regex source for any amount unit; shared with the multi-field parser. */
+export const AMOUNT_UNITS = `${LAKH}|${THOUSAND}|${CRORE}`;
+
+// Spoken number words in native script (what Chrome returns for ta-IN, hi-IN, te-IN).
+const NATIVE_NUMBERS = {
+  // Hindi
+  'एक': 1, 'दो': 2, 'तीन': 3, 'चार': 4, 'पाँच': 5, 'पांच': 5, 'छह': 6, 'छः': 6, 'सात': 7, 'आठ': 8, 'नौ': 9, 'दस': 10,
+  'पंद्रह': 15, 'बीस': 20, 'तीस': 30, 'चालीस': 40, 'पैंतालीस': 45, 'पचास': 50, 'साठ': 60, 'सत्तर': 70, 'अस्सी': 80, 'नब्बे': 90,
+  'डेढ़': 1.5, 'ढाई': 2.5,
+  // Tamil
+  'ஒன்று': 1, 'இரண்டு': 2, 'மூன்று': 3, 'நான்கு': 4, 'ஐந்து': 5, 'ஆறு': 6, 'ஏழு': 7, 'எட்டு': 8, 'ஒன்பது': 9, 'பத்து': 10,
+  'பதினைந்து': 15, 'இருபது': 20, 'முப்பது': 30, 'நாற்பது': 40, 'நாற்பத்தைந்து': 45, 'ஐம்பது': 50, 'அறுபது': 60, 'எழுபது': 70, 'எண்பது': 80, 'தொண்ணூறு': 90,
+  'ஒன்றரை': 1.5, 'இரண்டரை': 2.5,
+  // Telugu
+  'ఒకటి': 1, 'రెండు': 2, 'మూడు': 3, 'నాలుగు': 4, 'ఐదు': 5, 'ఆరు': 6, 'ఏడు': 7, 'ఎనిమిది': 8, 'తొమ్మిది': 9, 'పది': 10,
+  'పదిహేను': 15, 'ఇరవై': 20, 'ముప్పై': 30, 'నలభై ఐదు': 45, 'నలభై': 40, 'యాభై': 50, 'అరవై': 60, 'డెబ్బై': 70, 'ఎనభై': 80, 'తొంభై': 90,
+  'ఒకటిన్నర': 1.5, 'రెండున్నర': 2.5,
+};
+const NATIVE_ENTRIES = Object.entries(NATIVE_NUMBERS)
+  .map(([word, value]) => [nfc(word), value])
+  .sort((a, b) => b[0].length - a[0].length);
+const DIGIT_BASES = [0x966, 0xbe6, 0xc66]; // Devanagari, Tamil, Telugu digit zero
+
+/**
+ * Turns native-script digits and number words into plain digits, so "இரண்டு லட்சம்"
+ * becomes "2 லட்சம்" and the digit-based parsers can read it. Compound numbers
+ * beyond the tens above (for example 47) are left to the AI path.
+ */
+export function nativeWordsToDigits(rawText) {
+  let text = nfc(String(rawText ?? ''));
+  for (const base of DIGIT_BASES) {
+    const range = new RegExp(`[${String.fromCharCode(base)}-${String.fromCharCode(base + 9)}]`, 'g');
+    text = text.replace(range, (c) => String(c.charCodeAt(0) - base));
+  }
+  for (const [word, value] of NATIVE_ENTRIES) {
+    text = text.replace(new RegExp(`(?<![\\p{L}\\p{M}])${word}(?![\\p{L}\\p{M}])`, 'gu'), ` ${value} `);
+  }
+  return text;
+}
+
 /**
  * Finds a spoken number as a WHOLE word (so "sixty" is never read as "six").
  * Longest words are tried first, and "forty five" / "fortyfive" are combined.
@@ -45,25 +90,25 @@ function findWordNumber(text) {
  */
 export function parseIndianAmount(rawText) {
   if (rawText === null || rawText === undefined) return null;
-  const text = String(rawText).toLowerCase().replace(/₹|rs\.?|inr/g, '').trim();
+  const text = nativeWordsToDigits(String(rawText).toLowerCase()).replace(/₹|rs\.?|inr/g, '').trim();
   if (!text) return null;
 
   // Compound: "1 lakh 45 thousand"
   const compoundMatch = text.match(
-    /(\d+(?:\.\d+)?)\s*(?:lakh|lakhs|lac|lacs|लाख|லட்சம்|latcham)\s*(?:and\s*)?(\d+(?:\.\d+)?)\s*(?:thousand|k|hazaar|hazar|हजार|ஆயிரம்)/
+    new RegExp(`(\\d+(?:\\.\\d+)?)\\s*(?:${LAKH})\\s*(?:and\\s*)?(\\d+(?:\\.\\d+)?)\\s*(?:${THOUSAND})`)
   );
   if (compoundMatch) {
     return Math.round(parseFloat(compoundMatch[1]) * 100000 + parseFloat(compoundMatch[2]) * 1000);
   }
 
   // Single crore
-  const croreMatch = text.match(/(\d+(?:\.\d+)?)\s*(?:crore|crores|cr|करोड़|கோடி)/);
+  const croreMatch = text.match(new RegExp(`(\\d+(?:\\.\\d+)?)\\s*(?:${CRORE})`));
   if (croreMatch) {
     return Math.round(parseFloat(croreMatch[1]) * 10000000);
   }
 
   // Single lakh
-  const lakhMatch = text.match(/(\d+(?:\.\d+)?)\s*(?:lakh|lakhs|lac|lacs|लाख|லட்சம்|latcham)/);
+  const lakhMatch = text.match(new RegExp(`(\\d+(?:\\.\\d+)?)\\s*(?:${LAKH})`));
   if (lakhMatch) {
     return Math.round(parseFloat(lakhMatch[1]) * 100000);
   }
@@ -77,7 +122,7 @@ export function parseIndianAmount(rawText) {
   }
 
   // Thousand / k
-  const thousandMatch = text.match(/(\d+(?:\.\d+)?)\s*(?:thousand|k|hazaar|hazar|हजार|ஆயிரம்)/);
+  const thousandMatch = text.match(new RegExp(`(\\d+(?:\\.\\d+)?)\\s*(?:${THOUSAND})`));
   if (thousandMatch) {
     return Math.round(parseFloat(thousandMatch[1]) * 1000);
   }
@@ -97,10 +142,10 @@ export function parseIndianAmount(rawText) {
  */
 export function parseCreditDays(rawText) {
   if (rawText === null || rawText === undefined) return null;
-  const text = String(rawText).toLowerCase().trim();
+  const text = nativeWordsToDigits(String(rawText).toLowerCase()).trim();
   if (!text) return null;
 
-  const monthMatch = text.match(/(\d+(?:\.\d+)?)\s*(?:month|months|mahina|mahine|மாதம்)/);
+  const monthMatch = text.match(/(\d+(?:\.\d+)?)\s*(?:months|month|mahina|mahine|महीने|महीना|மாதங்கள்|மாதம்|నెలలు|నెల)/);
   if (monthMatch) {
     return Math.round(parseFloat(monthMatch[1]) * 30);
   }
