@@ -118,6 +118,21 @@ export function buildSpokenSummary(result, language = 'en') {
     return summaries[language] || summaries.en;
   }
 
+  // Negotiation needed but no advance recommended: never say "ask for ₹0 advance".
+  if (verdict !== 'ACCEPT' && recommendations.recommendedAdvancePct === 0) {
+    const overdue = formatINR(metrics.buyerPastDueAmount);
+    const od = (text) => (recommendations.clearOverdueFirst ? text : '');
+    const due = (later, onDelivery) => (days > 0 ? later : onDelivery);
+    const summaries = {
+      en: `Negotiate before saying yes. Estimated profit is ${profit}. ${od(`First collect the overdue ${overdue}. `)}Ask for payment ${due(`within ${days} days`, 'on delivery')}.`,
+      ta: `ஒப்புக்கொள்வதற்கு முன் பேச்சுவார்த்தை செய்யவும். மதிப்பிடப்பட்ட லாபம் ${profit}. ${od(`முதலில் நிலுவையில் உள்ள ${overdue} தொகையை வசூலிக்கவும். `)}${due(`${days} நாட்களுக்குள்`, 'டெலிவரியின் போது')} பணம் செலுத்தக் கேட்கவும்.`,
+      te: `అంగీకరించే ముందు చర్చించండి. అంచనా లాభం ${profit}. ${od(`ముందుగా బకాయి ${overdue} వసూలు చేయండి. `)}${due(`${days} రోజుల్లో`, 'డెలివరీ సమయంలో')} చెల్లింపు అడగండి.`,
+      hi: `हाँ कहने से पहले बातचीत करें। अनुमानित मुनाफा ${profit} है। ${od(`पहले बकाया ${overdue} वसूल करें। `)}${due(`${days} दिनों के भीतर`, 'डिलीवरी पर')} भुगतान माँगें।`,
+      hg: `Haan bolne se pehle negotiate karein. Andaza profit ${profit} hai. ${od(`Pehle pending ${overdue} collect karein. `)}${due(`${days} din ke andar`, 'Delivery par')} payment maangein.`,
+    };
+    return summaries[language] || summaries.en;
+  }
+
   if (language === 'ta') {
     if (verdict === 'ACCEPT') {
       return `இந்த ஆர்டரில் சுமார் ${profit} லாபம் உள்ளது. பணப்புழக்கம் பாதுகாப்பாக உள்ளது, ஆர்டரை ஏற்கலாம்.`;
