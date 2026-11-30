@@ -34,7 +34,8 @@ import {
   extractFromPurchaseOrderText,
 } from './engine/voiceParser';
 import {
-  parseFollowUp,
+  mergeFollowUp,
+  missingExtras,
   buildReadBack,
   followUpQuestion,
   detectLanguageCommand,
@@ -270,26 +271,30 @@ export default function App() {
   };
 
   // Moves to the next step: transport/electricity, then any missing figure, then read-back.
+  const extrasQuestion = (parsed) => {
+    const open = missingExtras(parsed);
+    return open.length === 1 ? msg(`ask_${open[0]}`, language) : followUpQuestion(language);
+  };
+
   const advance = (session) => {
     const { parsed } = session;
     const missing = missingRequired(parsed);
     const stage = parsed.needsFollowUp ? 'followup' : missing ? 'ask' : 'confirm';
     setAskInput('');
     setVoiceSession({ ...session, stage, missing });
-    if (stage === 'followup') speak(followUpQuestion(language));
+    if (stage === 'followup') speak(extrasQuestion(parsed));
     else if (stage === 'ask') speak(msg(`ask_${missing}`, language));
     else speak(buildReadBack(parsed, language));
   };
 
   const handleFollowUpReply = (transcript) => {
     if (!voiceSession) return;
-    const reply = parseFollowUp(transcript);
-    if (reply.transport === undefined && reply.electricity === undefined) {
-      say(msg('askBoth', language));
+    const merged = mergeFollowUp(voiceSession.parsed, transcript);
+    if (!merged) {
+      const open = missingExtras(voiceSession.parsed);
+      say(open.length === 1 ? msg(`ask_${open[0]}`, language) : msg('askBoth', language));
       return;
     }
-    const merged = { ...voiceSession.parsed, ...reply, needsFollowUp: false, hasBreakdown: true };
-    merged.expectedCost = totalCost(merged);
     advance({ ...voiceSession, parsed: merged });
   };
 
@@ -304,7 +309,16 @@ export default function App() {
       return;
     }
     const merged = { ...voiceSession.parsed, [key]: Math.round(value) };
-    if (key === 'totalCost') merged.expectedCost = merged.totalCost;
+    if (key === 'totalCost') {
+      const said = totalCost({ ...voiceSession.parsed, totalCost: undefined });
+      if (merged.totalCost < said) {
+        say(msg('costTooLow', language, { sum: formatINR(said) }) + msg('ask_totalCost', language));
+        return;
+      }
+      // The total already includes these.
+      ['transport', 'electricity', 'other'].forEach((k) => delete merged[k]);
+      Object.assign(merged, { expectedCost: merged.totalCost, hasBreakdown: false, needsFollowUp: false });
+    }
     advance({ ...voiceSession, parsed: merged });
   };
 
@@ -412,7 +426,7 @@ export default function App() {
       else say(t5('notUnderstood', language));
       return;
     }
-    const usedTotalOnly = voiceBreakdown.totalCost !== undefined && !costKeys.some((k) => voiceBreakdown[k] !== undefined);
+    const usedTotalOnly = voiceBreakdown.totalCost !== undefined && voiceBreakdown.rawMaterial === undefined && voiceBreakdown.labour === undefined;
     if (changedCost && usedTotalOnly) {
       say(t5('sayTotal', language));
       return;
@@ -834,7 +848,7 @@ export default function App() {
                       <h2 className="text-sm font-bold text-slate-900">{t('Tap and tell AIME your deal')}</h2>
                       <p className="text-xs text-slate-600">
                         {voiceSession?.stage === 'followup'
-                          ? followUpQuestion(language)
+                          ? extrasQuestion(voiceSession.parsed)
                           : t('e.g. "Order value 80,000, raw material 40,000, labour 15,000". Say "switch to Tamil" to change language.')}
                       </p>
                     </div>

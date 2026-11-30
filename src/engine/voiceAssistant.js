@@ -85,7 +85,7 @@ export function finalizeParsed(p) {
   p.hasBreakdown = ['rawMaterial', 'labour', 'transport', 'electricity'].filter((k) => p[k] !== undefined).length >= 2;
   p.needsFollowUp =
     (p.rawMaterial !== undefined || p.labour !== undefined) &&
-    p.transport === undefined && p.electricity === undefined;
+    (p.transport === undefined || p.electricity === undefined) && p.totalCost === undefined;
   p.found = p.orderValue !== undefined || p.expectedCost > 0;
   return p;
 }
@@ -93,9 +93,30 @@ export function finalizeParsed(p) {
 /** The figure AIME still needs before it can judge an order, or null. Nothing is ever filled in. */
 export function missingRequired(p) {
   if (p.orderValue === undefined) return 'orderValue';
-  if (!(p.expectedCost > 0) && p.totalCost === undefined) return 'totalCost';
+  // Transport, electricity or other costs alone are not the cost of an order.
+  if (p.rawMaterial === undefined && p.labour === undefined && p.totalCost === undefined) return 'totalCost';
   if (p.creditDays === undefined) return 'creditDays';
   return null;
+}
+
+/** Which of transport and electricity are still unanswered. */
+export const missingExtras = (p) => ['transport', 'electricity'].filter((k) => p[k] === undefined);
+
+/** Adds a follow-up answer without overwriting figures with an assumed zero. Null if nothing usable. */
+export function mergeFollowUp(parsed, rawText) {
+  const text = String(rawText || '').toLowerCase();
+  const open = missingExtras(parsed);
+  let reply = parseFollowUp(text);
+  if (NONE.test(text) && !/\d/.test(text)) reply = Object.fromEntries(open.map((k) => [k, 0]));
+  if (!Object.keys(reply).length && open.length === 1) {
+    const nums = [...text.matchAll(new RegExp(AMOUNT, 'gi'))].map((m) => parseIndianAmount(m[0])).filter((n) => n != null);
+    if (nums.length === 1) reply = { [open[0]]: nums[0] };
+  }
+  if (!Object.keys(reply).length) return null;
+  const merged = { ...parsed, ...reply, hasBreakdown: true };
+  merged.needsFollowUp = missingExtras(merged).length > 0;
+  merged.expectedCost = totalCost(merged);
+  return merged;
 }
 
 const NONE = /\b(none|no|zero|nothing|nil|nahi|nahin|illai|illa|ledu)\b|இல்லை|नहीं|లేదు/i;
