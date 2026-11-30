@@ -40,6 +40,7 @@ import {
   detectLanguageCommand,
 } from './engine/voiceAssistant';
 import { understandDeal } from './engine/aiExtract';
+import { makeT } from './i18n/labels';
 import {
   DEMO_PRESETS,
   INITIAL_WHOLESALE_BUYERS,
@@ -112,6 +113,7 @@ function parseCsvLine(line) {
 export default function App() {
   const [activeTab, setActiveTab] = useState('dealcheck');
   const [language, setLanguage] = useState('en');
+  const t = makeT(language);
 
   // Core DealCheck state (pre-filled with Demo 1 so judges see value immediately)
   const [form, setForm] = useState({
@@ -583,7 +585,7 @@ export default function App() {
             }`}
           >
             <Calculator className="h-4 w-4" />
-            DealCheck (Voice QuickStart)
+            {t('DealCheck (Voice QuickStart)')}
           </button>
           <button
             type="button"
@@ -595,7 +597,7 @@ export default function App() {
             }`}
           >
             <Users className="h-4 w-4" />
-            Overdue Receivables ({buyers.filter((b) => b.overdueAmount > 0).length})
+            {t('Overdue Receivables')} ({buyers.filter((b) => b.overdueAmount > 0).length})
           </button>
           <button
             type="button"
@@ -607,7 +609,7 @@ export default function App() {
             }`}
           >
             <History className="h-4 w-4" />
-            Business Memory ({savedDeals.length})
+            {t('Business Memory')} ({savedDeals.length})
           </button>
         </div>
       </nav>
@@ -619,7 +621,7 @@ export default function App() {
             {/* One-tap Demo Presets */}
             <div className="flex flex-wrap items-center gap-2">
               <span className="text-xs font-semibold uppercase tracking-wide text-slate-500">
-                Quick Scenarios:
+                {t('Quick Scenarios:')}
               </span>
               {DEMO_PRESETS.map((preset) => (
                 <button
@@ -629,8 +631,8 @@ export default function App() {
                   className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-white px-3 py-1 text-xs font-medium text-slate-700 shadow-sm hover:border-indigo-300 hover:text-indigo-700"
                 >
                   <Sparkles className="h-3 w-3 text-indigo-500" />
-                  <span className="font-semibold text-indigo-600">{preset.badge}:</span>
-                  {preset.title}
+                  <span className="font-semibold text-indigo-600">{t(preset.badge)}:</span>
+                  {t(preset.title)}
                 </button>
               ))}
             </div>
@@ -652,11 +654,11 @@ export default function App() {
                       {assistantListening ? <MicOff className="h-7 w-7" /> : <Mic className="h-7 w-7" />}
                     </button>
                     <div>
-                      <h2 className="text-sm font-bold text-slate-900">Tap and tell AIME your deal</h2>
+                      <h2 className="text-sm font-bold text-slate-900">{t('Tap and tell AIME your deal')}</h2>
                       <p className="text-xs text-slate-600">
                         {voiceSession?.stage === 'followup'
                           ? followUpQuestion(language)
-                          : 'e.g. "Order value 80,000, raw material 40,000, labour 15,000". Say "switch to Tamil" to change language.'}
+                          : t('e.g. "Order value 80,000, raw material 40,000, labour 15,000". Say "switch to Tamil" to change language.')}
                       </p>
                     </div>
                   </div>
@@ -665,9 +667,9 @@ export default function App() {
                     <div className="mt-3 rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">
                       {voiceSession.stage === 'followup' ? (
                         <>
-                          <p className="font-semibold">Missing costs: I will not guess. Tap the mic and answer.</p>
+                          <p className="font-semibold">{t('Missing costs: I will not guess. Tap the mic and answer.')}</p>
                           <button type="button" onClick={skipFollowUp} className="mt-2 rounded-lg border border-amber-300 bg-white px-3 py-1.5 font-semibold">
-                            Skip (calculate without these)
+                            {t('Skip (calculate without these)')}
                           </button>
                         </>
                       ) : (
@@ -675,10 +677,10 @@ export default function App() {
                           <p className="font-semibold">{buildReadBack(voiceSession.parsed, language)}</p>
                           <div className="mt-2 flex gap-2">
                             <button type="button" onClick={confirmVoiceInputs} className="rounded-lg bg-emerald-600 px-3 py-1.5 font-semibold text-white">
-                              Confirm
+                              {t('Confirm')}
                             </button>
                             <button type="button" onClick={() => { setVoiceSession(null); setVoiceFeedback('Okay, speak again.'); }} className="rounded-lg border border-amber-300 bg-white px-3 py-1.5 font-semibold">
-                              Speak again
+                              {t('Speak again')}
                             </button>
                           </div>
                         </>
@@ -688,20 +690,20 @@ export default function App() {
 
                   {voiceBreakdown && result.metrics && (
                     <div className="mt-3 rounded-xl border border-slate-200 bg-white p-3 text-xs text-slate-800">
-                      <p className="mb-2 text-sm font-bold">{result.verdictLabel}</p>
+                      <p className="mb-2 text-sm font-bold">{t(result.verdictLabel)}</p>
                       <dl className="grid grid-cols-2 gap-x-3 gap-y-1">
-                        <dt className="text-slate-500">Revenue</dt><dd className="text-right font-semibold">{formatINR(result.metrics.orderValue)}</dd>
-                        <dt className="text-slate-500">Expenses</dt><dd className="text-right font-semibold">{formatINR(result.metrics.expectedCost)}</dd>
-                        <dt className="text-slate-500">Estimated profit</dt><dd className="text-right font-semibold">{formatINR(result.metrics.estimatedProfit)}</dd>
-                        <dt className="text-slate-500">Margin</dt><dd className="text-right font-semibold">{result.metrics.marginPercent}% ({result.metrics.netMarginPercent}% net of finance)</dd>
-                        <dt className="text-slate-500">Minimum safe price</dt><dd className="text-right font-semibold">{formatINR(result.recommendations?.minSafePrice || 0)}</dd>
+                        <dt className="text-slate-500">{t('Revenue')}</dt><dd className="text-right font-semibold">{formatINR(result.metrics.orderValue)}</dd>
+                        <dt className="text-slate-500">{t('Expenses')}</dt><dd className="text-right font-semibold">{formatINR(result.metrics.expectedCost)}</dd>
+                        <dt className="text-slate-500">{t('Estimated profit')}</dt><dd className="text-right font-semibold">{formatINR(result.metrics.estimatedProfit)}</dd>
+                        <dt className="text-slate-500">{t('Margin')}</dt><dd className="text-right font-semibold">{result.metrics.marginPercent}% ({result.metrics.netMarginPercent}% {t('net of finance')})</dd>
+                        <dt className="text-slate-500">{t('Minimum safe price')}</dt><dd className="text-right font-semibold">{formatINR(result.recommendations?.minSafePrice || 0)}</dd>
                       </dl>
                       <ul className="mt-2 list-disc space-y-0.5 pl-4 text-slate-700">
                         {result.riskFlags.slice(0, 3).map((f, i) => (<li key={i}>{f}</li>))}
-                        {voiceBreakdown.missingExtras && (<li>Transport and electricity not included. Estimate is before these costs and GST.</li>)}
+                        {voiceBreakdown.missingExtras && (<li>{t('Transport and electricity not included. Estimate is before these costs and GST.')}</li>)}
                       </ul>
                       <button type="button" onClick={speakVerdict} className="mt-2 inline-flex items-center gap-1 rounded-lg border border-indigo-200 bg-indigo-50 px-2.5 py-1.5 font-semibold text-indigo-700">
-                        <Volume2 className="h-3.5 w-3.5" /> Speak verdict
+                        <Volume2 className="h-3.5 w-3.5" /> {t('Speak verdict')}
                       </button>
                     </div>
                   )}
@@ -711,10 +713,10 @@ export default function App() {
                   <div className="mb-3 flex items-center justify-between">
                     <div>
                       <h2 className="text-sm font-bold text-slate-900">
-                        QuickStart — 3 Questions, 1 Decision
+                        {t('QuickStart — 3 Questions, 1 Decision')}
                       </h2>
                       <p className="text-xs text-slate-500">
-                        Speak in {LANG_CONFIG[language].label} or edit directly.
+                        {t('Speak in {lang} or edit directly.').replace('{lang}', LANG_CONFIG[language].label)}
                       </p>
                     </div>
                     <button
@@ -723,7 +725,7 @@ export default function App() {
                       className="inline-flex items-center gap-1 rounded-lg border border-indigo-200 bg-indigo-50 px-2.5 py-1.5 text-xs font-semibold text-indigo-700 hover:bg-indigo-100"
                     >
                       <FileText className="h-3.5 w-3.5" />
-                      PO Upload
+                      {t('PO Upload')}
                     </button>
                   </div>
 
@@ -732,7 +734,7 @@ export default function App() {
                     <div className="mb-4 rounded-xl border border-indigo-200 bg-indigo-50/60 p-3 text-xs">
                       <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
                         <span className="font-bold text-indigo-900">
-                          Paste WhatsApp Quote / Upload PO (.txt)
+                          {t('Paste WhatsApp Quote / Upload PO (.txt)')}
                         </span>
                         <div className="flex gap-1.5">
                           <button
@@ -743,10 +745,10 @@ export default function App() {
                             }}
                             className="rounded bg-indigo-600 px-2 py-1 font-semibold text-white hover:bg-indigo-700"
                           >
-                            Load Sample PO
+                            {t('Load Sample PO')}
                           </button>
                           <label className="cursor-pointer rounded border border-indigo-300 bg-white px-2 py-1 font-semibold text-indigo-700 hover:bg-indigo-50">
-                            Upload File
+                            {t('Upload File')}
                             <input
                               type="file"
                               accept=".txt,.csv"
@@ -770,7 +772,7 @@ export default function App() {
                           onClick={() => handleExtractPo(poText)}
                           className="rounded-md bg-slate-900 px-2.5 py-1 font-semibold text-white hover:bg-slate-800"
                         >
-                          Extract Fields
+                          {t('Extract Fields')}
                         </button>
                       </div>
                     </div>
@@ -779,7 +781,7 @@ export default function App() {
                   {/* Business Type & Conditional Udyam Controls */}
                   <div className="mb-4 rounded-xl bg-slate-50 p-3">
                     <label className="mb-1.5 block text-xs font-semibold text-slate-700">
-                      Your Business Type (drives MSMED 45-day rules)
+                      {t('Your Business Type (drives MSMED 45-day rules)')}
                     </label>
                     <select
                       value={form.businessType}
@@ -787,13 +789,13 @@ export default function App() {
                       className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-medium text-slate-900 focus:border-indigo-500 focus:outline-none"
                     >
                       <option value={BUSINESS_TYPES.MANUFACTURER_MICRO_SMALL}>
-                        Micro / Small B2B Manufacturer (Udyam Eligible)
+                        {t('Micro / Small B2B Manufacturer (Udyam Eligible)')}
                       </option>
                       <option value={BUSINESS_TYPES.WHOLESALE_DISTRIBUTOR}>
-                        Wholesale Distributor / Trader (Commercial Risk Mode)
+                        {t('Wholesale Distributor / Trader (Commercial Risk Mode)')}
                       </option>
                       <option value={BUSINESS_TYPES.MEDIUM_OR_UNREGISTERED}>
-                        Medium Enterprise / Unregistered Unit
+                        {t('Medium Enterprise / Unregistered Unit')}
                       </option>
                     </select>
 
@@ -808,7 +810,7 @@ export default function App() {
                             }
                             className="h-3.5 w-3.5 rounded text-indigo-600"
                           />
-                          Active Micro/Small Udyam before contract date
+                          {t('Active Micro/Small Udyam before contract date')}
                         </label>
                         <label className="flex items-center gap-2">
                           <input
@@ -819,7 +821,7 @@ export default function App() {
                             }
                             className="h-3.5 w-3.5 rounded text-indigo-600"
                           />
-                          Written payment agreement exists (45-day cap; 15 days if unchecked)
+                          {t('Written payment agreement exists (45-day cap; 15 days if unchecked)')}
                         </label>
                       </div>
                     )}
@@ -940,15 +942,15 @@ export default function App() {
                       onClick={() => setShowOptionalContext((v) => !v)}
                       className="flex w-full items-center justify-between text-xs font-bold text-slate-700 hover:text-indigo-700"
                     >
-                      <span>+ Add Cash & Customer History (Boosts Confidence)</span>
-                      <span>{showOptionalContext ? 'Hide' : 'Expand'}</span>
+                      <span>{t('+ Add Cash & Customer History (Boosts Confidence)')}</span>
+                      <span>{t(showOptionalContext ? 'Hide' : 'Expand')}</span>
                     </button>
 
                     {showOptionalContext && (
                       <div className="mt-3 space-y-2.5 text-xs">
                         <div>
                           <label className="mb-1 block font-medium text-slate-600">
-                            Customer Name
+                            {t('Customer Name')}
                           </label>
                           <input
                             type="text"
@@ -962,12 +964,12 @@ export default function App() {
                         <div className="grid grid-cols-2 gap-2">
                           <div>
                             <label className="mb-1 block font-medium text-slate-600">
-                              Available Cash (₹)
+                              {t('Available Cash (₹)')}
                             </label>
                             <input
                               type="number"
                               min="0"
-                              placeholder="Optional"
+                              placeholder={t('Optional')}
                               value={form.availableCash}
                               onChange={(e) =>
                                 setForm((p) => ({ ...p, availableCash: e.target.value }))
@@ -977,12 +979,12 @@ export default function App() {
                           </div>
                           <div>
                             <label className="mb-1 block font-medium text-slate-600">
-                              Buyer Overdue (₹)
+                              {t('Buyer Overdue (₹)')}
                             </label>
                             <input
                               type="number"
                               min="0"
-                              placeholder="Optional"
+                              placeholder={t('Optional')}
                               value={form.buyerPastDueAmount}
                               onChange={(e) =>
                                 setForm((p) => ({ ...p, buyerPastDueAmount: e.target.value }))
@@ -994,7 +996,7 @@ export default function App() {
                         <div className="grid grid-cols-2 gap-2">
                           <div>
                             <label className="mb-1 block font-medium text-slate-600">
-                              Avg Buyer Delay (days)
+                              {t('Avg Buyer Delay (days)')}
                             </label>
                             <input
                               type="number"
@@ -1009,7 +1011,7 @@ export default function App() {
                           </div>
                           <div>
                             <label className="mb-1 block font-medium text-slate-600">
-                              Order / Acceptance Date
+                              {t('Order / Acceptance Date')}
                             </label>
                             <input
                               type="date"
@@ -1030,7 +1032,7 @@ export default function App() {
                             }
                             className="h-3.5 w-3.5 rounded text-indigo-600"
                           />
-                          Cost includes verified raw material, labour & transport
+                          {t('Cost includes verified raw material, labour & transport')}
                         </label>
                       </div>
                     )}
@@ -1049,10 +1051,10 @@ export default function App() {
                         <span
                           className={`inline-block rounded-full px-2.5 py-0.5 text-[11px] font-bold uppercase tracking-wide ${vStyle.badge}`}
                         >
-                          AIME DealCheck · {result.confidence.label}
+                          AIME DealCheck · {t(result.confidence.label)}
                         </span>
                         <h2 className={`mt-1 text-lg font-extrabold ${vStyle.title}`}>
-                          {result.verdictLabel}
+                          {t(result.verdictLabel)}
                         </h2>
                       </div>
                     </div>
@@ -1064,14 +1066,14 @@ export default function App() {
                         className="inline-flex items-center gap-1.5 rounded-xl bg-slate-900 px-3 py-1.5 text-xs font-semibold text-white hover:bg-slate-800"
                       >
                         <Volume2 className="h-3.5 w-3.5" />
-                        Listen
+                        {t('Listen')}
                       </button>
                       <button
                         type="button"
                         onClick={saveCurrentDecision}
                         className="inline-flex items-center gap-1 rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-800 hover:bg-slate-50"
                       >
-                        Save
+                        {t('Save')}
                       </button>
                     </div>
                   </div>
@@ -1080,43 +1082,43 @@ export default function App() {
                   {result.metrics && (
                     <div className="mt-4 grid grid-cols-2 gap-2.5 sm:grid-cols-4">
                       <div className="rounded-xl bg-white/90 p-2.5">
-                        <div className="text-[11px] font-medium text-slate-500">Paper Profit</div>
+                        <div className="text-[11px] font-medium text-slate-500">{t('Paper Profit')}</div>
                         <div className="text-sm font-bold text-slate-900">
                           {formatINR(result.metrics.estimatedProfit)}
                         </div>
                         <div className="text-[11px] text-slate-500">
-                          {result.metrics.marginPercent}% gross margin
+                          {result.metrics.marginPercent}% {t('gross margin')}
                         </div>
                       </div>
                       <div className="rounded-xl bg-white/90 p-2.5">
                         <div className="text-[11px] font-medium text-slate-500">
-                          Cash Locked Upfront
+                          {t('Cash Locked Upfront')}
                         </div>
                         <div className="text-sm font-bold text-rose-700">
                           {formatINR(result.metrics.upfrontCashRequired)}
                         </div>
                         <div className="text-[11px] text-slate-500">
-                          Advance: {formatINR(result.metrics.advanceAmount)}
+                          {t('Advance:')} {formatINR(result.metrics.advanceAmount)}
                         </div>
                       </div>
                       <div className="rounded-xl bg-white/90 p-2.5">
-                        <div className="text-[11px] font-medium text-slate-500">Wait & Carry Cost</div>
+                        <div className="text-[11px] font-medium text-slate-500">{t('Wait & Carry Cost')}</div>
                         <div className="text-sm font-bold text-slate-900">
-                          {result.metrics.effectiveWaitDays} days
+                          {result.metrics.effectiveWaitDays} {t('days')}
                         </div>
                         <div className="text-[11px] text-slate-500">
-                          ~{formatINR(result.metrics.financeCostEstimate)} finance cost
+                          ~{formatINR(result.metrics.financeCostEstimate)} {t('finance cost')}
                         </div>
                       </div>
                       <div className="rounded-xl bg-white/90 p-2.5">
                         <div className="text-[11px] font-medium text-slate-500">
-                          Net Profit (Real)
+                          {t('Net Profit (Real)')}
                         </div>
                         <div className={`text-sm font-bold ${result.metrics.netProfitAfterFinance > 0 ? 'text-emerald-700' : 'text-rose-700'}`}>
                           {formatINR(result.metrics.netProfitAfterFinance)}
                         </div>
                         <div className="text-[11px] text-slate-500">
-                          {result.metrics.netMarginPercent}% real margin
+                          {result.metrics.netMarginPercent}% {t('real margin')}
                         </div>
                       </div>
                     </div>
@@ -1137,8 +1139,8 @@ export default function App() {
                   {/* Missing Assumptions Transparency */}
                   {result.confidence.missing.length > 0 && (
                     <p className="mt-3 rounded-lg bg-white/70 px-2.5 py-1.5 text-[11px] text-slate-600">
-                      <span className="font-semibold text-slate-800">Missing context:</span>{' '}
-                      {result.confidence.missing.join(' · ')}. {result.confidence.note}
+                      <span className="font-semibold text-slate-800">{t('Missing context:')}</span>{' '}
+                      {result.confidence.missing.map(t).join(' · ')}. {t(result.confidence.note)}
                     </p>
                   )}
                 </div>
@@ -1147,7 +1149,7 @@ export default function App() {
                 <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <h3 className="text-xs font-bold uppercase tracking-wide text-indigo-700">
-                      Indian MSME Payment-Rule Intelligence
+                      {t('Indian MSME Payment-Rule Intelligence')}
                     </h3>
                     {result.statutory.odrPortalUrl && (
                       <a
@@ -1188,7 +1190,7 @@ export default function App() {
                       <div className="flex items-center gap-1.5">
                         <Sliders className="h-4 w-4 text-indigo-600" />
                         <h3 className="text-sm font-bold text-slate-900">
-                          Live What-If Simulator
+                          {t('Live What-If Simulator')}
                         </h3>
                       </div>
                       {result.verdict !== 'ACCEPT' && result.metrics.netProfitAfterFinance > 0 && (
@@ -1197,7 +1199,7 @@ export default function App() {
                           onClick={applyRecommendedTerms}
                           className="rounded-lg bg-emerald-600 px-2.5 py-1 text-xs font-semibold text-white hover:bg-emerald-700"
                         >
-                          Apply Safe Terms ({result.recommendations.recommendedAdvancePct}% Adv /{' '}
+                          {t('Apply Safe Terms')} ({result.recommendations.recommendedAdvancePct}% Adv /{' '}
                           {result.recommendations.recommendedCreditDays}d)
                         </button>
                       )}
@@ -1206,7 +1208,7 @@ export default function App() {
                     <div className="grid gap-4 sm:grid-cols-2">
                       <div>
                         <div className="mb-1 flex justify-between text-xs font-semibold">
-                          <span className="text-slate-700">Customer Advance</span>
+                          <span className="text-slate-700">{t('Customer Advance')}</span>
                           <span className="text-indigo-700">
                             {form.advancePercent}% ({formatINR(result.metrics.advanceAmount)})
                           </span>
@@ -1226,8 +1228,8 @@ export default function App() {
 
                       <div>
                         <div className="mb-1 flex justify-between text-xs font-semibold">
-                          <span className="text-slate-700">Payment Period</span>
-                          <span className="text-indigo-700">{form.creditDays} days</span>
+                          <span className="text-slate-700">{t('Payment Period')}</span>
+                          <span className="text-indigo-700">{form.creditDays} {t('days')}</span>
                         </div>
                         <input
                           type="range"
@@ -1250,7 +1252,7 @@ export default function App() {
                   <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
                     <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
                       <h3 className="text-sm font-bold text-slate-900">
-                        WhatsApp Negotiation Message ({LANG_CONFIG[language].label})
+                        {t('WhatsApp Negotiation Message')} ({LANG_CONFIG[language].label})
                       </h3>
                       <div className="flex gap-2">
                         <button
@@ -1261,12 +1263,12 @@ export default function App() {
                           {copiedMsg ? (
                             <>
                               <Check className="h-3.5 w-3.5 text-emerald-600" />
-                              Copied
+                              {t('Copied')}
                             </>
                           ) : (
                             <>
                               <Copy className="h-3.5 w-3.5" />
-                              Copy
+                              {t('Copy')}
                             </>
                           )}
                         </button>
@@ -1439,7 +1441,7 @@ export default function App() {
 
             {savedDeals.length === 0 ? (
               <p className="py-8 text-center text-xs text-slate-500">
-                No saved decisions yet. Run a DealCheck and tap <strong>Save</strong> to build your business memory.
+                No saved decisions yet. Run a DealCheck and tap <strong>{t('Save')}</strong> to build your business memory.
               </p>
             ) : (
               <div className="space-y-2.5">
