@@ -1,0 +1,120 @@
+// Layer 3 (Deterministic Advisory): Localized Negotiation Scripts & Spoken Verdicts
+// Works offline with zero API keys in English, Tamil, and Hindi.
+
+import { formatINR } from './dealCheckEngine';
+
+export function buildNegotiationMessage(result, language = 'en', customerName = 'Sir/Madam') {
+  if (!result || !result.metrics || !result.recommendations) return '';
+
+  const { metrics, recommendations, statutory } = result;
+  const orderStr = formatINR(metrics.orderValue);
+  const advStr = formatINR(recommendations.recommendedAdvanceAmount);
+  const advPct = recommendations.recommendedAdvancePct;
+  const balanceStr = formatINR(metrics.orderValue - recommendations.recommendedAdvanceAmount);
+  const safeDays = recommendations.recommendedCreditDays;
+  const overdueStr = formatINR(metrics.buyerPastDueAmount);
+  const name = customerName?.trim() || 'Sir/Madam';
+
+  if (language === 'ta') {
+    const overdueClause = recommendations.clearOverdueFirst
+      ? `முதலில் நிலுவையில் உள்ள ${overdueStr} தொகையைத் தீர்க்க வேண்டுகிறோம். `
+      : '';
+    const msmeClause = statutory.isProtected
+      ? `MSME விதிகளின்படி மீதி ${balanceStr} தொகையை ${safeDays} நாட்களுக்குள் செலுத்த உறுதி செய்தால் உடனே உற்பத்தியைத் தொடங்கலாம்.`
+      : `மீதி ${balanceStr} தொகையை ${safeDays} நாட்களுக்குள் செலுத்த உறுதி செய்தால் உடனே அனுப்பி வைக்கலாம்.`;
+
+    return `வணக்கம் ${name}, ${orderStr} மதிப்புள்ள உங்கள் ஆர்டருக்கு நன்றி. ${overdueClause}மூலப்பொருள் மற்றும் உற்பத்தி செலவுகளுக்காக ${advPct}% முன்பணம் (${advStr}) வழங்கவும். ${msmeClause}`;
+  }
+
+  if (language === 'te') {
+    const od = recommendations.clearOverdueFirst ? `ముందుగా బకాయి ${overdueStr} చెల్లించగలరు. ` : '';
+    return `నమస్కారం ${name}, ${orderStr} ఆర్డర్‌కి ధన్యవాదాలు. ${od}ముడిసరుకు మరియు ఉత్పత్తి ఖర్చుల కోసం ${advPct}% అడ్వాన్స్ (${advStr}) ఇవ్వండి. మిగిలిన ${balanceStr} ${safeDays} రోజుల్లో చెల్లించేలా నిర్ధారిస్తే వెంటనే పంపిస్తాము.`;
+  }
+
+  if (language === 'hg') {
+    const od = recommendations.clearOverdueFirst ? `Pehle pending ${overdueStr} clear kar dein. ` : '';
+    return `Hello ${name}, ${orderStr} ke order ke liye thank you. ${od}Raw material aur production ke liye ${advPct}% advance (${advStr}) chahiye, aur baaki ${balanceStr} ${safeDays} din ke andar. Confirm karein toh hum turant dispatch kar denge.`;
+  }
+
+  if (language === 'hi') {
+    const overdueClause = recommendations.clearOverdueFirst
+      ? `कृपया पहले बकाया ${overdueStr} का भुगतान क्लियर कर दें। `
+      : '';
+    const msmeClause = statutory.isProtected
+      ? `MSME भुगतान नियमों के अनुसार शेष ${balanceStr} का भुगतान ${safeDays} दिनों के भीतर तय होने पर हम तुरंत प्रोडक्शन शुरू कर देंगे।`
+      : `शेष ${balanceStr} का भुगतान ${safeDays} दिनों के भीतर तय होने पर हम ऑर्डर तुरंत डिस्पैच कर देंगे।`;
+
+    return `नमस्ते ${name}, ${orderStr} के ऑर्डर के लिए धन्यवाद। ${overdueClause}कच्चे माल और प्रोडक्शन लागत के लिए ${advPct}% एडवांस (${advStr}) का अनुरोध है। ${msmeClause}`;
+  }
+
+  const overdueClause = recommendations.clearOverdueFirst
+    ? `Kindly clear the pending overdue balance of ${overdueStr} first. `
+    : '';
+  const msmeClause = statutory.isProtected
+    ? `and the remaining ${balanceStr} within ${safeDays} days in line with standard MSME payment norms.`
+    : `and the remaining ${balanceStr} within ${safeDays} days of delivery.`;
+
+  return `Hello ${name}, thank you for the ${orderStr} order. ${overdueClause}To cover raw material and production commitments, we can confirm dispatch with a ${advPct}% advance (${advStr}) ${msmeClause}`;
+}
+
+export function buildOverdueReminder(buyer, language = 'en') {
+  const amt = formatINR(buyer.overdueAmount);
+  if (language === 'ta') {
+    return `வணக்கம் ${buyer.name}, உங்கள் கணக்கில் ${amt} தொகை ${buyer.daysOverdue} நாட்களாக நிலுவையில் உள்ளது. அடுத்த ஆர்டரைத் தடையின்றி அனுப்ப இந்தத் தொகையை விரைவில் UPI/NEFT மூலம் செலுத்த வேண்டுகிறோம்.`;
+  }
+  if (language === 'hi') {
+    return `नमस्ते ${buyer.name}, आपके खाते में ${amt} की राशि ${buyer.daysOverdue} दिनों से बकाया है। अगले ऑर्डर के सुचारु डिस्पैच के लिए कृपया जल्द भुगतान करें।`;
+  }
+  return `Hello ${buyer.name}, a gentle reminder that ${amt} is overdue by ${buyer.daysOverdue} days on your account. Kindly settle this balance so we can release your next dispatch without credit hold.`;
+}
+
+export function buildSpokenSummary(result, language = 'en') {
+  if (!result || !result.metrics) return '';
+  const { metrics, recommendations, statutory, verdict } = result;
+  const profit = formatINR(metrics.estimatedProfit);
+  const adv = formatINR(recommendations.recommendedAdvanceAmount);
+  const days = recommendations.recommendedCreditDays;
+
+  if (language === 'ta') {
+    if (verdict === 'ACCEPT') {
+      return `இந்த ஆர்டரில் சுமார் ${profit} லாபம் உள்ளது. பணப்புழக்கம் பாதுகாப்பாக உள்ளது, ஆர்டரை ஏற்கலாம்.`;
+    }
+    return `இந்த ஆர்டரில் ${profit} லாபம் தெரிந்தாலும் ${metrics.creditDays} நாட்கள் காத்திருக்க வேண்டும். ${adv} முன்பணம் மற்றும் ${days} நாட்கள் கெடு கேட்டு பேச்சுவார்த்தை செய்யவும்.`;
+  }
+
+  if (language === 'te') {
+    if (verdict === 'ACCEPT') {
+      return `ఈ ఆర్డర్‌లో సుమారు ${profit} లాభం ఉంది. నగదు ప్రవాహం సురక్షితంగా ఉంది, ఆర్డర్ అంగీకరించవచ్చు.`;
+    }
+    return `ఈ ఆర్డర్‌లో ${profit} లాభం ఉంది, కానీ ${metrics.creditDays} రోజుల క్రెడిట్ ప్రమాదకరం. ${adv} అడ్వాన్స్ మరియు ${days} రోజుల చెల్లింపు గడువుపై చర్చించండి.`;
+  }
+
+  if (language === 'hg') {
+    if (verdict === 'ACCEPT') {
+      return `Order safe hai. Andaza profit ${profit} hai aur payment terms theek lag rahe hain.`;
+    }
+    return `Haan bolne se pehle negotiate karein. Profit ${profit} hai, lekin ${metrics.creditDays} din ka credit risky hai. ${adv} advance aur ${days} din ka payment maangein.`;
+  }
+
+  if (language === 'hi') {
+    if (verdict === 'ACCEPT') {
+      return `इस ऑर्डर में लगभग ${profit} का मुनाफा है और कैश फ्लो सुरक्षित है। आप यह ऑर्डर स्वीकार कर सकते हैं।`;
+    }
+    return `इस ऑर्डर में ${profit} का मुनाफा है, लेकिन ${metrics.creditDays} दिन का क्रेडिट जोखिम भरा है। ${adv} एडवांस और ${days} दिन की भुगतान अवधि पर बातचीत करें।`;
+  }
+
+  if (verdict === 'ACCEPT') {
+    return `Safe to accept. Estimated profit is ${profit} and your payment terms look manageable.`;
+  }
+  const legalTip =
+    statutory.status === 'EXCEEDS_STATUTORY_LIMIT'
+      ? ` The ${metrics.creditDays}-day credit exceeds the ${statutory.statutoryLimitDays}-day MSME limit.`
+      : '';
+  return `Hold on, negotiate before saying yes. Estimated profit is ${profit}, but you must finance ${formatINR(metrics.upfrontCashRequired)} upfront.${legalTip} Ask for ${adv} advance and ${days}-day payment.`;
+}
+
+export function buildWhatsAppLink(message, phone = '') {
+  const cleanPhone = String(phone).replace(/[^\d]/g, '');
+  const base = cleanPhone ? `https://wa.me/${cleanPhone}` : 'https://wa.me/';
+  return `${base}?text=${encodeURIComponent(message)}`;
+}
