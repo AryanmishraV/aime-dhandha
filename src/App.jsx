@@ -235,6 +235,11 @@ export default function App() {
     }
   };
 
+  // Spoken welcome on opening. Some browsers block sound until a tap; the button still works.
+  useEffect(() => {
+    speak(t5('welcome', language));
+  }, []);
+
   const utteranceId = useRef(0); // ignores replies to older utterances
 
   const handleBusinessUtterance = async (transcript) => {

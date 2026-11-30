@@ -118,8 +118,8 @@ export const MODULES = {
 
 const KM_WORDS = '(?:km|kms|kilomet(?:er|re)s?|किलोमीटर|கிலோமீட்டர்|కిలోమీటర్)';
 const INTENTS = {
-  compare: /\bcompare\b|\b(?:two|2) orders\b|तुलना|ஒப்பிடு|ஒப்பீடு|పోల్చ|పోలిక/i,
-  cash: /money (?:left|remaining)|remaining (?:money|cash)|cash (?:left|remaining)|kitna (?:paisa )?bach|कितना (?:पैसा )?बचे|बचा पैसा|மீதி ?பணம்|மிகுதி|మిగిలే డబ్బు/i,
+  compare: /\bcompare\b|\b(?:two|2) orders\b|which\b.*\border\b.*\b(?:better|more|best|higher)\b.*\bprofit|तुलना|ஒப்பிடு|ஒப்பீடு|పోల్చ|పోలిక/i,
+  cash: /(?:money|cash) (?:will |would )?(?:be )?(?:left|remain(?:ing|s)?\b)|remaining (?:money|cash)|kitna (?:paisa )?bach|कितना (?:पैसा )?बचे|बचा पैसा|மீதி ?பணம்|மிகுதி|మిగిలే డబ్బు/i,
   trip: new RegExp(`\\btrip\\b|(?<![a-z])${KM_WORDS}(?![a-z])|ट्रिप|பயண|ట్రిప్`, 'i'),
   stock: /\bstock\b|\binventory\b|\breorder\b|स्टॉक|ஸ்டாக்|இருப்பு|స్టాక్/i,
   workforce: /\bworkers?\b|\bworkforce\b|how much labou?r|labou?r cost will|kitne (?:majdoor|mazdoor)|कितने मजदूर|தொழிலாளர்|కార్మికు/i,
