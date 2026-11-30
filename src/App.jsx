@@ -519,8 +519,8 @@ export default function App() {
 
   return (
     <div className="min-h-screen bg-slate-50 pb-12">
-      {/* Top Bar */}
-      <header className="sticky top-0 z-20 border-b border-slate-200 bg-white/95 backdrop-blur">
+      {/* Top Bar (scrolls away; only the tabs stay fixed) */}
+      <header className="bg-white">
         <div className="mx-auto flex max-w-5xl flex-wrap items-center justify-between gap-3 px-4 py-3">
           <div>
             <div className="flex items-center gap-2">
@@ -568,8 +568,11 @@ export default function App() {
           </div>
         </div>
 
-        {/* Navigation Tabs */}
-        <div className="mx-auto flex max-w-5xl gap-1 overflow-x-auto px-4 pb-2">
+      </header>
+
+      {/* Navigation Tabs */}
+      <nav className="sticky top-0 z-20 border-b border-slate-200 bg-white/95 backdrop-blur">
+        <div className="mx-auto flex max-w-5xl gap-1 overflow-x-auto px-4 py-2">
           <button
             type="button"
             onClick={() => setActiveTab('dealcheck')}
@@ -607,7 +610,7 @@ export default function App() {
             Business Memory ({savedDeals.length})
           </button>
         </div>
-      </header>
+      </nav>
 
       <main className="mx-auto max-w-5xl px-4 pt-5">
         {/* TAB 1: AIME DEALCHECK */}
@@ -1109,7 +1112,7 @@ export default function App() {
                         <div className="text-[11px] font-medium text-slate-500">
                           Net Profit (Real)
                         </div>
-                        <div className="text-sm font-bold text-emerald-700">
+                        <div className={`text-sm font-bold ${result.metrics.netProfitAfterFinance > 0 ? 'text-emerald-700' : 'text-rose-700'}`}>
                           {formatINR(result.metrics.netProfitAfterFinance)}
                         </div>
                         <div className="text-[11px] text-slate-500">

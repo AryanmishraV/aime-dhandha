@@ -15,6 +15,22 @@ export function buildNegotiationMessage(result, language = 'en', customerName = 
   const overdueStr = formatINR(metrics.buyerPastDueAmount);
   const name = customerName?.trim() || 'Sir/Madam';
 
+  // Loss-making after finance cost: ask for a better price instead of offering to dispatch.
+  if (metrics.netProfitAfterFinance <= 0) {
+    const price = formatINR(recommendations.minSafePrice);
+    const adv = formatINR(Math.round((recommendations.minSafePrice * advPct) / 100));
+    const od = (text) => (recommendations.clearOverdueFirst ? text : '');
+    const withAdv = (text) => (advPct > 0 ? text : '');
+    const messages = {
+      en: `Hello ${name}, thank you for the ${orderStr} order. ${od(`Kindly clear the pending overdue balance of ${overdueStr} first. `)}We are unable to accept it at this price. We can confirm it at a revised price of at least ${price}, ${withAdv(`with a ${advPct}% advance (${adv}) and `)}payment of the balance within ${safeDays} days. Please let us know if this works for you.`,
+      ta: `வணக்கம் ${name}, ${orderStr} ஆர்டருக்கு நன்றி. ${od(`முதலில் நிலுவையில் உள்ள ${overdueStr} தொகையைத் தீர்க்க வேண்டுகிறோம். `)}இந்த விலையில் ஆர்டரை ஏற்க இயலாது. குறைந்தது ${price} விலையில், ${withAdv(`${advPct}% முன்பணம் (${adv}) மற்றும் `)}மீதித் தொகையை ${safeDays} நாட்களுக்குள் செலுத்தினால் ஆர்டரை உறுதி செய்யலாம். உங்கள் பதிலைத் தெரிவிக்கவும்.`,
+      te: `నమస్కారం ${name}, ${orderStr} ఆర్డర్‌కి ధన్యవాదాలు. ${od(`ముందుగా బకాయి ${overdueStr} చెల్లించగలరు. `)}ఈ ధరకు ఆర్డర్ అంగీకరించలేము. కనీసం ${price} ధరతో, ${withAdv(`${advPct}% అడ్వాన్స్ (${adv}) మరియు `)}మిగిలిన మొత్తం ${safeDays} రోజుల్లో చెల్లిస్తే ఆర్డర్ నిర్ధారిస్తాము. మీ అభిప్రాయం తెలియజేయండి.`,
+      hi: `नमस्ते ${name}, ${orderStr} के ऑर्डर के लिए धन्यवाद। ${od(`कृपया पहले बकाया ${overdueStr} का भुगतान क्लियर कर दें। `)}इस कीमत पर हम ऑर्डर स्वीकार नहीं कर सकते। कम से कम ${price} की संशोधित कीमत, ${withAdv(`${advPct}% एडवांस (${adv}) और `)}${safeDays} दिनों के भीतर बाकी भुगतान पर हम ऑर्डर कन्फर्म कर सकते हैं। कृपया बताएँ।`,
+      hg: `Hello ${name}, ${orderStr} ke order ke liye thank you. ${od(`Pehle pending ${overdueStr} clear kar dein. `)}Is price par hum order accept nahi kar sakte. Kam se kam ${price} ka revised price, ${withAdv(`${advPct}% advance (${adv}) aur `)}${safeDays} din ke andar baaki payment par hum order confirm kar sakte hain. Please batayein.`,
+    };
+    return messages[language] || messages.en;
+  }
+
   if (language === 'ta') {
     const overdueClause = recommendations.clearOverdueFirst
       ? `முதலில் நிலுவையில் உள்ள ${overdueStr} தொகையைத் தீர்க்க வேண்டுகிறோம். `
@@ -74,6 +90,19 @@ export function buildSpokenSummary(result, language = 'en') {
   const profit = formatINR(metrics.estimatedProfit);
   const adv = formatINR(recommendations.recommendedAdvanceAmount);
   const days = recommendations.recommendedCreditDays;
+
+  if (metrics.netProfitAfterFinance <= 0) {
+    const loss = formatINR(Math.abs(metrics.netProfitAfterFinance));
+    const price = formatINR(recommendations.minSafePrice);
+    const summaries = {
+      en: `Do not accept at this price. After finance cost, this order makes no profit. The loss is ${loss}. Ask for a price of at least ${price}.`,
+      ta: `இந்த விலையில் ஆர்டரை ஏற்க வேண்டாம். நிதிச் செலவுக்குப் பிறகு லாபம் இல்லை, நஷ்டம் ${loss}. குறைந்தது ${price} விலை கேட்கவும்.`,
+      te: `ఈ ధరకు ఆర్డర్ అంగీకరించవద్దు. ఫైనాన్స్ ఖర్చు తర్వాత లాభం లేదు, నష్టం ${loss}. కనీసం ${price} ధర అడగండి.`,
+      hi: `इस कीमत पर ऑर्डर स्वीकार न करें। फाइनेंस खर्च के बाद कोई मुनाफा नहीं है, नुकसान ${loss} है। कम से कम ${price} की कीमत माँगें।`,
+      hg: `Is price par order accept mat karein. Finance cost ke baad koi profit nahi hai, nuksaan ${loss} hai. Kam se kam ${price} price maangein.`,
+    };
+    return summaries[language] || summaries.en;
+  }
 
   if (language === 'ta') {
     if (verdict === 'ACCEPT') {
