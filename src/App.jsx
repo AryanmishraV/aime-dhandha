@@ -38,6 +38,7 @@ import {
   buildReadBack,
   followUpQuestion,
   detectLanguageCommand,
+  missingRequired,
 } from './engine/voiceAssistant';
 import { understandDeal } from './engine/aiExtract';
 import { parseDealUtterance, totalCost } from './engine/voiceAssistant';
@@ -49,10 +50,12 @@ import {
   nextSlot,
   slotQuestion,
   answerSlot,
+  parseNumber,
   moduleResult,
   detectAfterIntent,
 } from './engine/voiceModules';
 import { makeT } from './i18n/labels';
+import { msg } from './i18n/messages';
 import {
   DEMO_PRESETS,
   INITIAL_WHOLESALE_BUYERS,
@@ -152,6 +155,8 @@ export default function App() {
   const [showPoDrawer, setShowPoDrawer] = useState(false);
   const [poText, setPoText] = useState('');
   const [poNotice, setPoNotice] = useState('');
+  const [isExample, setIsExample] = useState(true); // form still shows example numbers
+  const [askInput, setAskInput] = useState('');
 
   // Demo 2: Wholesale Overdue Buyers
   const [buyers, setBuyers] = useState(INITIAL_WHOLESALE_BUYERS);
@@ -206,7 +211,7 @@ export default function App() {
     window.speechSynthesis?.cancel(); // don't let the mic hear AIME's own voice
     const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
     if (!SR) {
-      setVoiceFeedback('Speech recognition is not available in this browser. Use Chrome/Edge, or type below.');
+      setVoiceFeedback(msg('noSpeech', language));
       return;
     }
     try {
@@ -215,18 +220,18 @@ export default function App() {
       rec.interimResults = true; // live transcription
       rec.maxAlternatives = 1;
       setAssistantListening(true);
-      setVoiceFeedback(`Listening (${LANG_CONFIG[language].label})…`);
+      setVoiceFeedback(msg('listening', language, { lang: LANG_CONFIG[language].label }));
       rec.onresult = (event) => {
         const text = Array.from(event.results).map((r) => r[0].transcript).join(' ');
-        setVoiceFeedback(`Hearing: "${text}"`);
+        setVoiceFeedback(`"${text}"`);
         if (event.results[event.results.length - 1].isFinal) onText(text);
       };
-      rec.onerror = (e) => setVoiceFeedback(`Mic issue (${e.error}). Type directly or try again.`);
+      rec.onerror = () => setVoiceFeedback(msg('micIssue', language));
       rec.onend = () => setAssistantListening(false);
       rec.start();
     } catch {
       setAssistantListening(false);
-      setVoiceFeedback('Could not start microphone. Check browser mic permissions.');
+      setVoiceFeedback(msg('micIssue', language));
     }
   };
 
@@ -237,7 +242,7 @@ export default function App() {
     const switchTo = detectLanguageCommand(transcript);
     if (switchTo) {
       setLanguage(switchTo);
-      setVoiceFeedback(`Language changed to ${LANG_CONFIG[switchTo].label}.`);
+      setVoiceFeedback(msg('langChanged', switchTo, { lang: LANG_CONFIG[switchTo].label }));
       return;
     }
     const moduleId = detectModule(transcript);
@@ -248,52 +253,86 @@ export default function App() {
     setCalc(null);
     setVoiceBreakdown(null);
     setVoiceSession(null);
-    setVoiceFeedback(`Understanding "${transcript}"…`);
+    setVoiceFeedback(msg('understanding', language, { text: transcript }));
     const { parsed, source } = await understandDeal(transcript);
     if (id !== utteranceId.current) return;
     if (!parsed.found) {
-      setVoiceFeedback(`Heard "${transcript}" but found no amounts. Try: "Order value 80,000, raw material 40,000, labour 15,000".`);
+      setVoiceFeedback(msg('noAmounts', language, { text: transcript }));
       return;
     }
-    const stage = parsed.needsFollowUp ? 'followup' : 'confirm';
-    setVoiceSession({ stage, parsed, transcript });
-    setVoiceFeedback(`Heard "${transcript}" (${source === 'ai' ? 'AI understanding' : 'offline parser'}). Please check the numbers.`);
-    speak(stage === 'followup' ? followUpQuestion(language) : buildReadBack(parsed, language));
+    setVoiceFeedback(msg('heardCheck', language, { text: transcript, source: msg(`src_${source}`, language) }));
+    advance({ parsed, transcript });
+  };
+
+  // Moves to the next step: transport/electricity, then any missing figure, then read-back.
+  const advance = (session) => {
+    const { parsed } = session;
+    const missing = missingRequired(parsed);
+    const stage = parsed.needsFollowUp ? 'followup' : missing ? 'ask' : 'confirm';
+    setAskInput('');
+    setVoiceSession({ ...session, stage, missing });
+    if (stage === 'followup') speak(followUpQuestion(language));
+    else if (stage === 'ask') speak(msg(`ask_${missing}`, language));
+    else speak(buildReadBack(parsed, language));
   };
 
   const handleFollowUpReply = (transcript) => {
     if (!voiceSession) return;
-    const merged = { ...voiceSession.parsed, ...parseFollowUp(transcript), needsFollowUp: false, hasBreakdown: true };
-    merged.expectedCost = ['rawMaterial', 'labour', 'transport', 'electricity', 'other']
-      .reduce((sum, k) => sum + (merged[k] || 0), 0);
-    setVoiceSession({ ...voiceSession, stage: 'confirm', parsed: merged });
-    speak(buildReadBack(merged, language));
+    const reply = parseFollowUp(transcript);
+    if (reply.transport === undefined && reply.electricity === undefined) {
+      say(msg('askBoth', language));
+      return;
+    }
+    const merged = { ...voiceSession.parsed, ...reply, needsFollowUp: false, hasBreakdown: true };
+    merged.expectedCost = totalCost(merged);
+    advance({ ...voiceSession, parsed: merged });
+  };
+
+  const handleMissingReply = (transcript) => {
+    if (!voiceSession?.missing) return;
+    const key = voiceSession.missing;
+    const onDelivery = key === 'creditDays' && /deliver|டெலிவரி|डिलीवरी|డెలివరీ/i.test(transcript);
+    let value = onDelivery ? 0 : parseNumber(transcript);
+    if (key === 'creditDays' && value !== null && /month|mahin|महीन|மாத|నెల/i.test(transcript)) value *= 30;
+    if (value === null || (key !== 'creditDays' && value <= 0)) {
+      say(t5('needNumber', language) + msg(`ask_${key}`, language));
+      return;
+    }
+    const merged = { ...voiceSession.parsed, [key]: Math.round(value) };
+    if (key === 'totalCost') merged.expectedCost = merged.totalCost;
+    advance({ ...voiceSession, parsed: merged });
   };
 
   const skipFollowUp = () => {
-    setVoiceSession((prev) => (prev ? { ...prev, stage: 'confirm', skipped: true, parsed: { ...prev.parsed, needsFollowUp: false } } : prev));
+    if (!voiceSession) return;
+    advance({ ...voiceSession, skipped: true, parsed: { ...voiceSession.parsed, needsFollowUp: false } });
   };
 
   // Applies confirmed figures, then speaks the verdict and asks what to do next.
-  const applyDeal = (parsed, skipped) => {
+  // A new spoken order never inherits numbers or customer details from the screen.
+  const applyDeal = (parsed, skipped, isNewOrder) => {
+    const base = isNewOrder
+      ? { ...form, customerName: '', availableCash: '', buyerPastDueAmount: '', buyerAvgDelayDays: '', advancePercent: 0 }
+      : form;
     const nextForm = {
-      ...form,
-      orderValue: parsed.orderValue ?? form.orderValue,
-      expectedCost: parsed.expectedCost || form.expectedCost,
-      creditDays: parsed.creditDays ?? form.creditDays,
-      advancePercent: parsed.advancePercent ?? form.advancePercent,
+      ...base,
+      orderValue: parsed.orderValue,
+      expectedCost: parsed.expectedCost,
+      creditDays: parsed.creditDays,
+      advancePercent: parsed.advancePercent ?? base.advancePercent,
       hasDetailedCosts: Boolean(parsed.hasBreakdown) && !skipped,
     };
     setForm(nextForm);
-    setVoiceBreakdown({ ...parsed, skipped, missingExtras: Boolean(skipped) || (parsed.transport === undefined && parsed.electricity === undefined) });
+    setIsExample(false);
+    setVoiceBreakdown({ ...parsed, skipped });
     speak(`${buildSpokenSummary(runDealCheck(nextForm), language)} ${t5('afterAsk', language)}`);
   };
 
   const confirmVoiceInputs = () => {
-    if (!voiceSession) return;
-    applyDeal(voiceSession.parsed, voiceSession.skipped);
+    if (!voiceSession || missingRequired(voiceSession.parsed)) return;
+    applyDeal(voiceSession.parsed, voiceSession.skipped, true);
     setVoiceSession(null);
-    setVoiceFeedback('Confirmed. Result is below.');
+    setVoiceFeedback(msg('confirmed', language));
   };
 
   // Voice calculators: trip cost, stock check, workforce cost
@@ -319,7 +358,7 @@ export default function App() {
     const switchTo = detectLanguageCommand(transcript);
     if (switchTo) {
       setLanguage(switchTo);
-      setVoiceFeedback(`Language changed to ${LANG_CONFIG[switchTo].label}.`);
+      setVoiceFeedback(msg('langChanged', switchTo, { lang: LANG_CONFIG[switchTo].label }));
       return;
     }
     const state = answerSlot(calc, transcript);
@@ -373,16 +412,18 @@ export default function App() {
       say(t5('sayTotal', language));
       return;
     }
-    const merged = { ...voiceBreakdown, ...changed };
+    // Start from what is on screen now, so slider changes are kept.
+    const merged = { ...voiceBreakdown, orderValue: form.orderValue, creditDays: form.creditDays, advancePercent: form.advancePercent, ...changed };
     if ('totalCost' in changed) costKeys.forEach((k) => delete merged[k]);
     else if (changedCost) delete merged.totalCost;
     merged.expectedCost = totalCost(merged) || voiceBreakdown.expectedCost;
-    setVoiceFeedback(`Updated from "${transcript}". Result is below.`);
+    setVoiceFeedback(msg('updated', language, { text: transcript }));
     applyDeal(merged, voiceBreakdown.skipped && !('transport' in changed || 'electricity' in changed));
   };
 
   const onMicTap = () => {
     if (voiceSession?.stage === 'followup') return listenOnce(handleFollowUpReply);
+    if (voiceSession?.stage === 'ask') return listenOnce(handleMissingReply);
     if (calc && nextSlot(calc)) return listenOnce(handleModuleAnswer);
     if (voiceBreakdown && !voiceSession) return listenOnce(handleAfterDecision);
     return listenOnce(handleBusinessUtterance);
@@ -392,7 +433,7 @@ export default function App() {
   const startVoiceCapture = (field) => {
     const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
     if (!SpeechRecognition) {
-      setVoiceFeedback('Browser speech recognition unavailable here—type or tap a Demo preset instead.');
+      setVoiceFeedback(msg('noSpeech', language));
       return;
     }
 
@@ -403,7 +444,7 @@ export default function App() {
       recognition.maxAlternatives = 1;
 
       setListeningField(field);
-      setVoiceFeedback(`Listening (${LANG_CONFIG[language].label})... speak clearly.`);
+      setVoiceFeedback(msg('listening', language, { lang: LANG_CONFIG[language].label }));
 
       recognition.onresult = (event) => {
         const transcript = event.results?.[0]?.[0]?.transcript || '';
@@ -411,24 +452,26 @@ export default function App() {
           const parsedDays = parseCreditDays(transcript);
           if (parsedDays !== null) {
             setForm((prev) => ({ ...prev, creditDays: parsedDays }));
-            setVoiceFeedback(`Heard "${transcript}" → set payment term to ${parsedDays} days.`);
+            setIsExample(false);
+            setVoiceFeedback(msg('heardSet', language, { text: transcript, value: `${parsedDays} ${t('days')}` }));
           } else {
-            setVoiceFeedback(`Heard "${transcript}" — could not detect days. Please edit manually.`);
+            setVoiceFeedback(msg('heardNone', language, { text: transcript }));
           }
         } else {
           const parsedAmt = parseIndianAmount(transcript);
           if (parsedAmt !== null) {
             setForm((prev) => ({ ...prev, [field]: parsedAmt }));
-            setVoiceFeedback(`Heard "${transcript}" → set to ${formatINR(parsedAmt)}.`);
+            setIsExample(false);
+            setVoiceFeedback(msg('heardSet', language, { text: transcript, value: formatINR(parsedAmt) }));
           } else {
-            setVoiceFeedback(`Heard "${transcript}" — could not detect amount. Please edit manually.`);
+            setVoiceFeedback(msg('heardNone', language, { text: transcript }));
           }
         }
         setListeningField(null);
       };
 
-      recognition.onerror = (e) => {
-        setVoiceFeedback(`Mic issue (${e.error}). You can type directly or use a quick preset.`);
+      recognition.onerror = () => {
+        setVoiceFeedback(msg('micIssue', language));
         setListeningField(null);
       };
 
@@ -438,7 +481,7 @@ export default function App() {
 
       recognition.start();
     } catch {
-      setVoiceFeedback('Could not start microphone. Check browser mic permissions.');
+      setVoiceFeedback(msg('micIssue', language));
       setListeningField(null);
     }
   };
@@ -460,7 +503,8 @@ export default function App() {
     if (preset.data.availableCash !== '' || preset.data.buyerPastDueAmount !== '') {
       setShowOptionalContext(true);
     }
-    setVoiceFeedback(`Loaded preset: ${preset.title}`);
+    setIsExample(true);
+    setVoiceFeedback(msg('loaded', language, { name: t(preset.title) }));
   };
 
   const applyRecommendedTerms = () => {
@@ -479,7 +523,7 @@ export default function App() {
       setCopiedMsg(true);
       setTimeout(() => setCopiedMsg(false), 2000);
     } catch {
-      setVoiceFeedback('Copy blocked by browser—select the text box to copy.');
+      setVoiceFeedback(msg('copyBlocked', language));
     }
   };
 
@@ -490,26 +534,26 @@ export default function App() {
 
     if (parsed.customerName) {
       updates.customerName = parsed.customerName;
-      found.push(`Buyer: ${parsed.customerName}`);
+      found.push(`${t('Customer Name')}: ${parsed.customerName}`);
     }
     if (parsed.orderValue !== null) {
       updates.orderValue = parsed.orderValue;
-      found.push(`Order: ${formatINR(parsed.orderValue)}`);
+      found.push(formatINR(parsed.orderValue));
     }
     if (parsed.creditDays !== null) {
       updates.creditDays = parsed.creditDays;
-      found.push(`Terms: ${parsed.creditDays} days`);
+      found.push(`${parsed.creditDays} ${t('days')}`);
     }
     if (parsed.advancePercent !== null) {
       updates.advancePercent = parsed.advancePercent;
-      found.push(`Advance: ${parsed.advancePercent}%`);
+      found.push(`${parsed.advancePercent}% ${t('advanceShort')}`);
     }
 
     if (found.length > 0) {
       setForm((prev) => ({ ...prev, ...updates }));
-      setPoNotice(`Extracted (${found.join(' · ')}). Verify your cost below.`);
+      setPoNotice(msg('poFound', language, { list: found.join(' · ') }));
     } else {
-      setPoNotice('No clear order value or payment days detected. Try loading the sample PO.');
+      setPoNotice(msg('poNone', language));
     }
   };
 
@@ -535,7 +579,7 @@ export default function App() {
         .map((l) => l.trim())
         .filter(Boolean);
       if (lines.length < 2) {
-        setCsvNotice('CSV needs a header row and at least one buyer row.');
+        setCsvNotice(msg('csvBad', language));
         return;
       }
       const imported = lines.slice(1).map((line, idx) => {
@@ -553,7 +597,7 @@ export default function App() {
         };
       });
       setBuyers((prev) => [...imported, ...prev]);
-      setCsvNotice(`Imported ${imported.length} buyers into receivables memory.`);
+      setCsvNotice(msg('csvOk', language, { n: imported.length }));
     };
     reader.readAsText(file);
   };
@@ -573,7 +617,7 @@ export default function App() {
     const entry = {
       id: Date.now(),
       timestamp: new Date().toLocaleString('en-IN'),
-      customerName: form.customerName || 'Unnamed Buyer',
+      customerName: form.customerName,
       businessType: form.businessType,
       verdict: result.verdict,
       verdictLabel: result.verdictLabel,
@@ -598,7 +642,7 @@ export default function App() {
     }));
     setShowOptionalContext(true);
     setActiveTab('dealcheck');
-    setVoiceFeedback(`Loaded customer memory for ${buyer.name} (${formatINR(buyer.overdueAmount)} overdue).`);
+    setVoiceFeedback(msg('loaded', language, { name: `${buyer.name} (${formatINR(buyer.overdueAmount)})` }));
   };
 
   // Wholesaler summary totals
@@ -667,7 +711,7 @@ export default function App() {
                 <button
                   key={code}
                   type="button"
-                  onClick={() => setLanguage(code)}
+                  onClick={() => { setLanguage(code); setVoiceFeedback(''); setPoNotice(''); setCsvNotice(''); }}
                   className={`rounded-md px-2.5 py-1 transition ${
                     language === code
                       ? 'bg-white text-indigo-700 shadow-sm'
@@ -681,11 +725,11 @@ export default function App() {
 
             {/* Transparent Zero-API-Key Status */}
             <span
-              title="Deal math and 45-day MSMED rules run locally. AI is only used to understand spoken sentences, when configured."
+              title="All calculations run on your device. AI is only used to understand spoken sentences, when turned on."
               className="inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-medium bg-slate-100 text-slate-700"
             >
               <KeyRound className="h-3 w-3" />
-              Deterministic Deal Math
+              {t('Math done on your device')}
             </span>
           </div>
         </div>
@@ -748,11 +792,13 @@ export default function App() {
                   key={preset.id}
                   type="button"
                   onClick={() => applyPreset(preset)}
-                  className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-white px-3 py-1 text-xs font-medium text-slate-700 shadow-sm hover:border-indigo-300 hover:text-indigo-700"
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-left text-xs font-medium text-slate-700 shadow-sm hover:border-indigo-300 hover:text-indigo-700"
                 >
-                  <Sparkles className="h-3 w-3 text-indigo-500" />
-                  <span className="font-semibold text-indigo-600">{t(preset.badge)}:</span>
-                  {t(preset.title)}
+                  <Sparkles className="h-3 w-3 shrink-0 text-indigo-500" />
+                  <span>
+                    <span className="block font-semibold text-indigo-600">{t(preset.badge)}</span>
+                    {t(preset.title)}
+                  </span>
                 </button>
               ))}
             </div>
@@ -836,14 +882,25 @@ export default function App() {
                             {t('Skip (calculate without these)')}
                           </button>
                         </>
+                      ) : voiceSession.stage === 'ask' ? (
+                        <form onSubmit={(e) => { e.preventDefault(); handleMissingReply(askInput); }}>
+                          <p className="text-sm font-bold">{msg(`ask_${voiceSession.missing}`, language)}</p>
+                          <p className="mt-1">{msg('askNote', language)}</p>
+                          <div className="mt-2 flex gap-2">
+                            <input inputMode="decimal" value={askInput} onChange={(e) => setAskInput(e.target.value)} placeholder={t5('typeAnswer', language)} className="w-full rounded-lg border border-amber-300 bg-white px-2.5 py-1.5" />
+                            <button type="submit" className="rounded-lg bg-indigo-600 px-3 py-1.5 font-semibold text-white">{t5('next', language)}</button>
+                          </div>
+                          <button type="button" onClick={() => { setVoiceSession(null); setVoiceFeedback(msg('again', language)); }} className="mt-2 rounded-lg border border-amber-300 bg-white px-3 py-1.5 font-semibold">{t('Speak again')}</button>
+                        </form>
                       ) : (
                         <>
                           <p className="font-semibold">{buildReadBack(voiceSession.parsed, language)}</p>
+                          {voiceSession.parsed.advancePercent === undefined && <p className="mt-1">{msg('noAdvance', language)}</p>}
                           <div className="mt-2 flex gap-2">
                             <button type="button" onClick={confirmVoiceInputs} className="rounded-lg bg-emerald-600 px-3 py-1.5 font-semibold text-white">
                               {t('Confirm')}
                             </button>
-                            <button type="button" onClick={() => { setVoiceSession(null); setVoiceFeedback('Okay, speak again.'); }} className="rounded-lg border border-amber-300 bg-white px-3 py-1.5 font-semibold">
+                            <button type="button" onClick={() => { setVoiceSession(null); setVoiceFeedback(msg('again', language)); }} className="rounded-lg border border-amber-300 bg-white px-3 py-1.5 font-semibold">
                               {t('Speak again')}
                             </button>
                           </div>
@@ -863,8 +920,10 @@ export default function App() {
                         <dt className="text-slate-500">{t('Minimum safe price')}</dt><dd className="text-right font-semibold">{formatINR(result.recommendations?.minSafePrice || 0)}</dd>
                       </dl>
                       <ul className="mt-2 list-disc space-y-0.5 pl-4 text-slate-700">
-                        {result.riskFlags.slice(0, 3).map((f, i) => (<li key={i}>{f}</li>))}
-                        {voiceBreakdown.missingExtras && (<li>{t('Transport and electricity not included. Estimate is before these costs and GST.')}</li>)}
+                        {result.riskFlags.slice(0, 3).map((f) => (<li key={f.code}>{msg(f.code, language, f.params)}</li>))}
+                        {voiceBreakdown.totalCost === undefined && (voiceBreakdown.transport === undefined || voiceBreakdown.electricity === undefined) && (
+                          <li>{msg(voiceBreakdown.transport === undefined && voiceBreakdown.electricity === undefined ? 'miss_both' : voiceBreakdown.transport === undefined ? 'miss_transport' : 'miss_electricity', language)}</li>
+                        )}
                       </ul>
                       <button type="button" onClick={speakVerdict} className="mt-2 inline-flex items-center gap-1 rounded-lg border border-indigo-200 bg-indigo-50 px-2.5 py-1.5 font-semibold text-indigo-700">
                         <Volume2 className="h-3.5 w-3.5" /> {t('Speak verdict')}
@@ -1000,7 +1059,8 @@ export default function App() {
                   </div>
 
                   {/* 3 Voice QuickStart Questions */}
-                  <div className="space-y-3">
+                  {isExample && <p className="mb-2 rounded-lg bg-amber-50 px-2.5 py-1.5 text-xs font-semibold text-amber-900">{msg('exampleNote', language)}</p>}
+                  <div className="space-y-3" onInput={() => setIsExample(false)}>
                     {/* Q1 */}
                     <div>
                       <label className="mb-1 block text-xs font-semibold text-slate-700">
@@ -1299,10 +1359,10 @@ export default function App() {
                   {/* Risk Flags */}
                   {result.riskFlags.length > 0 && (
                     <ul className="mt-3 space-y-1 text-xs font-medium text-slate-800">
-                      {result.riskFlags.map((flag, i) => (
-                        <li key={i} className="flex items-start gap-1.5">
+                      {result.riskFlags.map((flag) => (
+                        <li key={flag.code} className="flex items-start gap-1.5">
                           <span className="mt-1 h-1.5 w-1.5 shrink-0 rounded-full bg-amber-600" />
-                          <span>{flag}</span>
+                          <span>{msg(flag.code, language, flag.params)}</span>
                         </li>
                       ))}
                     </ul>
@@ -1335,6 +1395,11 @@ export default function App() {
                       </a>
                     )}
                   </div>
+                  <p className="mt-1 text-sm font-semibold text-slate-900">
+                    {msg(['COMMERCIAL_ONLY', 'ELIGIBILITY_UNVERIFIED', 'EXCEEDS_STATUTORY_LIMIT'].includes(result.statutory.status) ? `law_${result.statutory.status}` : 'law_ok', language, { limit: result.statutory.statutoryLimitDays })}
+                  </p>
+                  <details className="mt-2">
+                    <summary className="cursor-pointer text-xs font-semibold text-indigo-700">{msg('lawDetails', language)}</summary>
                   <p className="mt-1 text-sm font-bold text-slate-900">
                     {result.statutory.headline}
                   </p>
@@ -1353,6 +1418,7 @@ export default function App() {
                     </div>
                   )}
                   <p className="mt-2 text-[10px] text-slate-400">{result.statutory.disclaimer}</p>
+                  </details>
                 </div>
 
                 {/* Live What-If Simulator Sliders */}
@@ -1371,8 +1437,8 @@ export default function App() {
                           onClick={applyRecommendedTerms}
                           className="rounded-lg bg-emerald-600 px-2.5 py-1 text-xs font-semibold text-white hover:bg-emerald-700"
                         >
-                          {t('Apply Safe Terms')} ({result.recommendations.recommendedAdvancePct}% Adv /{' '}
-                          {result.recommendations.recommendedCreditDays}d)
+                          {t('Apply Safe Terms')} ({result.recommendations.recommendedAdvancePct}% {t('advanceShort')},{' '}
+                          {result.recommendations.recommendedCreditDays} {t('days')})
                         </button>
                       )}
                     </div>
@@ -1470,21 +1536,21 @@ export default function App() {
           <div className="space-y-4">
             <div className="grid gap-3 sm:grid-cols-3">
               <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
-                <div className="text-xs font-medium text-slate-500">Total Receivables</div>
+                <div className="text-xs font-medium text-slate-500">{t('Total to be received')}</div>
                 <div className="mt-1 text-xl font-extrabold text-slate-900">
                   {formatINR(ledgerSummary.totalReceivable)}
                 </div>
               </div>
               <div className="rounded-2xl border border-rose-200 bg-rose-50 p-4 shadow-sm">
-                <div className="text-xs font-medium text-rose-700">Overdue Working Capital Tied Up</div>
+                <div className="text-xs font-medium text-rose-700">{t('Late payments')}</div>
                 <div className="mt-1 text-xl font-extrabold text-rose-800">
                   {formatINR(ledgerSummary.totalOverdue)}
                 </div>
               </div>
               <div className="rounded-2xl border border-amber-200 bg-amber-50 p-4 shadow-sm">
-                <div className="text-xs font-medium text-amber-800">Buyers on Credit Hold</div>
+                <div className="text-xs font-medium text-amber-800">{t('Customers to stop credit')}</div>
                 <div className="mt-1 text-xl font-extrabold text-amber-900">
-                  {ledgerSummary.creditHoldCount} of {buyers.length}
+                  {ledgerSummary.creditHoldCount} / {buyers.length}
                 </div>
               </div>
             </div>
@@ -1492,10 +1558,10 @@ export default function App() {
             <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-slate-200 bg-white p-3.5 shadow-sm">
               <div>
                 <h2 className="text-sm font-bold text-slate-900">
-                  Wholesale Receivables & Pre-Dispatch Credit Hold
+                  {t('Who owes you money')}
                 </h2>
                 <p className="text-xs text-slate-500">
-                  Import Tally/Vyapar CSV exports or send localized WhatsApp payment reminders.
+                  {t('Sample customers are shown. Upload your own file or send a reminder.')}
                 </p>
               </div>
               <div className="flex flex-wrap gap-2">
@@ -1504,11 +1570,11 @@ export default function App() {
                   onClick={downloadSampleCsv}
                   className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
                 >
-                  Sample CSV
+                  {t('Sample file')}
                 </button>
                 <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-indigo-700">
                   <Upload className="h-3.5 w-3.5" />
-                  Import CSV
+                  {t('Upload list')}
                   <input type="file" accept=".csv" onChange={handleCsvUpload} className="hidden" />
                 </label>
               </div>
@@ -1535,30 +1601,30 @@ export default function App() {
                         <span className="text-xs text-slate-500">· {buyer.city}</span>
                         {isCreditHold ? (
                           <span className="rounded-full bg-rose-100 px-2 py-0.5 text-[11px] font-bold text-rose-700">
-                            CREDIT HOLD
+                            {t('STOP CREDIT')}
                           </span>
                         ) : buyer.overdueAmount > 0 ? (
                           <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[11px] font-bold text-amber-800">
-                            FOLLOW UP
+                            {t('REMIND')}
                           </span>
                         ) : (
                           <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-[11px] font-bold text-emerald-700">
-                            ON TIME
+                            {t('ON TIME')}
                           </span>
                         )}
                       </div>
                       <div className="mt-1.5 flex flex-wrap gap-x-4 gap-y-1 text-xs text-slate-600">
                         <span>
-                          Total Due: <strong className="text-slate-900">{formatINR(buyer.totalOutstanding)}</strong>
+                          {t('Total due')}: <strong className="text-slate-900">{formatINR(buyer.totalOutstanding)}</strong>
                         </span>
                         <span>
-                          Overdue:{' '}
+                          {t('Late amount')}:{' '}
                           <strong className={buyer.overdueAmount > 0 ? 'text-rose-700' : 'text-emerald-700'}>
                             {formatINR(buyer.overdueAmount)}
                           </strong>
                         </span>
-                        <span>Overdue Days: {buyer.daysOverdue}d</span>
-                        <span>Avg Delay: {buyer.avgDelayDays}d</span>
+                        <span>{t('Days late')}: {buyer.daysOverdue}</span>
+                        <span>{t('Usual delay')}: {buyer.avgDelayDays} {t('days')}</span>
                       </div>
                     </div>
 
@@ -1568,7 +1634,7 @@ export default function App() {
                         onClick={() => checkNewOrderForBuyer(buyer)}
                         className="rounded-lg border border-indigo-200 bg-indigo-50 px-3 py-1.5 text-xs font-semibold text-indigo-700 hover:bg-indigo-100"
                       >
-                        DealCheck New Order
+                        {t('Check new order')}
                       </button>
                       {buyer.overdueAmount > 0 && (
                         <a
@@ -1578,7 +1644,7 @@ export default function App() {
                           className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-emerald-700"
                         >
                           <Send className="h-3.5 w-3.5" />
-                          Remind
+                          {t('Send reminder')}
                         </a>
                       )}
                     </div>
@@ -1594,9 +1660,9 @@ export default function App() {
           <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
             <div className="mb-3 flex items-center justify-between">
               <div>
-                <h2 className="text-sm font-bold text-slate-900">Saved DealCheck Memory</h2>
+                <h2 className="text-sm font-bold text-slate-900">{t('Business Memory')}</h2>
                 <p className="text-xs text-slate-500">
-                  Stored locally in your browser so owners build an audit trail of pre-order decisions.
+                  {t('Saved on this device only.')}
                 </p>
               </div>
               {savedDeals.length > 0 && (
@@ -1606,14 +1672,14 @@ export default function App() {
                   className="inline-flex items-center gap-1 rounded-lg border border-rose-200 px-2.5 py-1 text-xs font-semibold text-rose-700 hover:bg-rose-50"
                 >
                   <Trash2 className="h-3.5 w-3.5" />
-                  Clear
+                  {t('Clear')}
                 </button>
               )}
             </div>
 
             {savedDeals.length === 0 ? (
               <p className="py-8 text-center text-xs text-slate-500">
-                No saved decisions yet. Run a DealCheck and tap <strong>{t('Save')}</strong> to build your business memory.
+                {t('Nothing saved yet. Check an order and tap Save.')}
               </p>
             ) : (
               <div className="space-y-2.5">
@@ -1624,14 +1690,14 @@ export default function App() {
                   >
                     <div>
                       <div className="font-bold text-slate-900">
-                        {d.customerName} · {formatINR(d.orderValue)} ({d.creditDays}d, {d.advancePercent}% adv)
+                        {d.customerName || t('Unnamed customer')} · {formatINR(d.orderValue)} ({d.creditDays} {t('days')}, {d.advancePercent}% {t('advanceShort')})
                       </div>
                       <div className="text-slate-500">
-                        {d.timestamp} · Profit: {formatINR(d.estimatedProfit)} · {d.confidence}
+                        {d.timestamp} · {t('Profit')}: {formatINR(d.estimatedProfit)} · {t(d.confidence)}
                       </div>
                     </div>
                     <span className="rounded-full bg-slate-900 px-2.5 py-1 font-bold text-white">
-                      {d.verdict}
+                      {t(d.verdictLabel)}
                     </span>
                   </div>
                 ))}

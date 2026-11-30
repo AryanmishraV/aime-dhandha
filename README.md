@@ -19,7 +19,9 @@ Tap the big mic and say the whole deal in one sentence, e.g. *"Enakku indha orde
 
 After a verdict, AIME asks whether to change a cost (say e.g. *"labour 20,000"*), get the safe price message, or check another order. A spoken welcome plays from the **Hear welcome** button.
 
-**Voice calculators** (ask by voice or tap a button; AIME asks for each figure and also accepts typed numbers): trip cost (distance × rate + tolls), stock check (stock against daily use), and workforce cost (workers × daily wage × days). They use only the figures you give and run offline.
+If the order amount, cost or payment days are missing, AIME asks for them and never reuses figures from the screen. Screens use plain wording in all five languages (translations need native-speaker review; detailed legal text is English only).
+
+**Voice calculators** (ask by voice or tap a button; AIME asks for each figure and also accepts typed numbers): money left, comparison of two orders, trip cost (distance × rate + tolls), stock check (stock against daily use), and workforce cost (workers × daily wage × days). They use only the figures you give and run offline.
 
 ## Core Capabilities Implemented
 

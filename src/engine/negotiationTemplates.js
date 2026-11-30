@@ -95,6 +95,12 @@ export function buildOverdueReminder(buyer, language = 'en') {
   if (language === 'hi') {
     return `नमस्ते ${buyer.name}, आपके खाते में ${amt} की राशि ${buyer.daysOverdue} दिनों से बकाया है। अगले ऑर्डर के सुचारु डिस्पैच के लिए कृपया जल्द भुगतान करें।`;
   }
+  if (language === 'te') {
+    return `నమస్కారం ${buyer.name}, మీ ఖాతాలో ${amt} బాకీ ${buyer.daysOverdue} రోజులుగా ఉంది. తదుపరి ఆర్డర్ పంపడానికి దయచేసి త్వరగా చెల్లించండి.`;
+  }
+  if (language === 'hg') {
+    return `Hello ${buyer.name}, aapke account mein ${amt} ${buyer.daysOverdue} din se baaki hai. Agla order bhejne ke liye please jaldi payment karein.`;
+  }
   return `Hello ${buyer.name}, a gentle reminder that ${amt} is overdue by ${buyer.daysOverdue} days on your account. Kindly settle this balance so we can release your next dispatch without credit hold.`;
 }
 

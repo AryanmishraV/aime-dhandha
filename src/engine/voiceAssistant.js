@@ -90,6 +90,14 @@ export function finalizeParsed(p) {
   return p;
 }
 
+/** The figure AIME still needs before it can judge an order, or null. Nothing is ever filled in. */
+export function missingRequired(p) {
+  if (p.orderValue === undefined) return 'orderValue';
+  if (!(p.expectedCost > 0) && p.totalCost === undefined) return 'totalCost';
+  if (p.creditDays === undefined) return 'creditDays';
+  return null;
+}
+
 const NONE = /\b(none|no|zero|nothing|nil|nahi|nahin|illai|illa|ledu)\b|இல்லை|नहीं|లేదు/i;
 
 export function parseFollowUp(rawText) {
@@ -99,7 +107,6 @@ export function parseFollowUp(rawText) {
   if (out.transport === undefined && out.electricity === undefined) {
     const nums = [...text.matchAll(new RegExp(AMOUNT, 'gi'))].map((m) => parseIndianAmount(m[0])).filter((n) => n != null);
     if (nums.length >= 2) { out.transport = nums[0]; out.electricity = nums[1]; }
-    else if (nums.length === 1) { out.transport = nums[0]; out.electricity = 0; }
   }
   return out;
 }

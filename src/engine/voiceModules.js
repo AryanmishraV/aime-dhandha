@@ -1,6 +1,7 @@
 // Spoken welcome, after-decision follow-up, and small voice calculators (trip, stock, workforce).
 // Deterministic and offline: no API key needed.
 import { parseDealUtterance } from './voiceAssistant.js';
+import { runDealCheck } from './dealCheckEngine.js';
 
 const pick = (map, lang) => map[lang] || map.en;
 const inr = (n) => `₹${Math.round(n).toLocaleString('en-IN')}`;
@@ -71,6 +72,24 @@ export const TEXT = {
 export const t5 = (key, lang) => pick(TEXT[key], lang);
 
 export const MODULES = {
+  cash: {
+    title: {"en": "Money left", "ta": "மீதிப் பணம்", "hi": "बचा पैसा", "te": "మిగిలే డబ్బు", "hg": "Bacha paisa"},
+    slots: [
+      { key: 'cash', min: 0, q: {"en": "How much money do you have now?", "ta": "இப்போது உங்களிடம் எவ்வளவு பணம் உள்ளது?", "hi": "अभी आपके पास कितना पैसा है?", "te": "ప్రస్తుతం మీ వద్ద ఎంత డబ్బు ఉంది?", "hg": "Abhi aapke paas kitna paisa hai?"} },
+      { key: 'spend', min: 0, q: {"en": "How much do you have to pay out?", "ta": "நீங்கள் எவ்வளவு செலுத்த வேண்டும்?", "hi": "आपको कितना खर्च या भुगतान करना है?", "te": "మీరు ఎంత చెల్లించాలి?", "hg": "Aapko kitna kharcha karna hai?"} },
+    ],
+  },
+  compare: {
+    title: {"en": "Compare 2 orders", "ta": "2 ஆர்டர் ஒப்பீடு", "hi": "2 ऑर्डर तुलना", "te": "2 ఆర్డర్ల పోలిక", "hg": "2 order compare"},
+    slots: [
+      { key: 'value1', min: 1, q: {"en": "First order: what is the order amount?", "ta": "முதல் ஆர்டர்: தொகை எவ்வளவு?", "hi": "पहले ऑर्डर की रकम कितनी है?", "te": "మొదటి ఆర్డర్ మొత్తం ఎంత?", "hg": "Pehle order ka amount kitna hai?"} },
+      { key: 'cost1', min: 0, q: {"en": "First order: what is your total cost?", "ta": "முதல் ஆர்டர்: மொத்தச் செலவு எவ்வளவு?", "hi": "पहले ऑर्डर का कुल खर्च कितना है?", "te": "మొదటి ఆర్డర్ మొత్తం ఖర్చు ఎంత?", "hg": "Pehle order ka total kharcha kitna hai?"} },
+      { key: 'days1', min: 0, q: {"en": "First order: after how many days is payment?", "ta": "முதல் ஆர்டர்: எத்தனை நாட்களில் பணம் வரும்?", "hi": "पहले ऑर्डर का पैसा कितने दिन में मिलेगा?", "te": "మొదటి ఆర్డర్ డబ్బు ఎన్ని రోజుల్లో వస్తుంది?", "hg": "Pehle order ka paisa kitne din mein?"} },
+      { key: 'value2', min: 1, q: {"en": "Second order: what is the order amount?", "ta": "இரண்டாவது ஆர்டர்: தொகை எவ்வளவு?", "hi": "दूसरे ऑर्डर की रकम कितनी है?", "te": "రెండవ ఆర్డర్ మొత్తం ఎంత?", "hg": "Dusre order ka amount kitna hai?"} },
+      { key: 'cost2', min: 0, q: {"en": "Second order: what is your total cost?", "ta": "இரண்டாவது ஆர்டர்: மொத்தச் செலவு எவ்வளவு?", "hi": "दूसरे ऑर्डर का कुल खर्च कितना है?", "te": "రెండవ ఆర్డర్ మొత్తం ఖర్చు ఎంత?", "hg": "Dusre order ka total kharcha kitna hai?"} },
+      { key: 'days2', min: 0, q: {"en": "Second order: after how many days is payment?", "ta": "இரண்டாவது ஆர்டர்: எத்தனை நாட்களில் பணம் வரும்?", "hi": "दूसरे ऑर्डर का पैसा कितने दिन में मिलेगा?", "te": "రెండవ ఆర్డర్ డబ్బు ఎన్ని రోజుల్లో వస్తుంది?", "hg": "Dusre order ka paisa kitne din mein?"} },
+    ],
+  },
   trip: {
     title: { en: 'Trip cost', ta: 'பயணச் செலவு', hi: 'ट्रिप खर्च', te: 'ట్రిప్ ఖర్చు', hg: 'Trip cost' },
     slots: [
@@ -99,6 +118,8 @@ export const MODULES = {
 
 const KM_WORDS = '(?:km|kms|kilomet(?:er|re)s?|किलोमीटर|கிலோமீட்டர்|కిలోమీటర్)';
 const INTENTS = {
+  compare: /\bcompare\b|\b(?:two|2) orders\b|तुलना|ஒப்பிடு|ஒப்பீடு|పోల్చ|పోలిక/i,
+  cash: /money (?:left|remaining)|remaining (?:money|cash)|cash (?:left|remaining)|kitna (?:paisa )?bach|कितना (?:पैसा )?बचे|बचा पैसा|மீதி ?பணம்|மிகுதி|మిగిలే డబ్బు/i,
   trip: new RegExp(`\\btrip\\b|(?<![a-z])${KM_WORDS}(?![a-z])|ट्रिप|பயண|ట్రిప్`, 'i'),
   stock: /\bstock\b|\binventory\b|\breorder\b|स्टॉक|ஸ்டாக்|இருப்பு|స్టాక్/i,
   workforce: /\bworkers?\b|\bworkforce\b|how much labou?r|labou?r cost will|kitne (?:majdoor|mazdoor)|कितने मजदूर|தொழிலாளர்|కార్మికు/i,
@@ -163,6 +184,36 @@ export function moduleResult(state, lang = 'en') {
       summary: L({ en: `Estimated labour cost is ${inr(total)}.`, ta: `மதிப்பிடப்பட்ட கூலிச் செலவு ${inr(total)}.`, hi: `अनुमानित मजदूरी खर्च ${inr(total)} है।`, te: `అంచనా కూలీ ఖర్చు ${inr(total)}.`, hg: `Andaza labour cost ${inr(total)} hai.` }),
       total,
     };
+  }
+  if (state.id === 'cash') {
+    const left = v.cash - v.spend;
+    const amount = inr(Math.abs(left));
+    return {
+      lines: [`${inr(v.cash)} − ${inr(v.spend)}`],
+      summary: left >= 0
+        ? L({ en: `You will have ${amount} left.`, ta: `உங்களிடம் ${amount} மீதம் இருக்கும்.`, hi: `आपके पास ${amount} बचेंगे।`, te: `మీ వద్ద ${amount} మిగులుతుంది.`, hg: `Aapke paas ${amount} bachenge.` })
+        : L({ en: `You are short by ${amount}.`, ta: `${amount} பற்றாக்குறை.`, hi: `${amount} कम पड़ेंगे।`, te: `${amount} తక్కువ పడుతుంది.`, hg: `${amount} kam padenge.` }),
+      total: left,
+    };
+  }
+  if (state.id === 'compare') {
+    // Same waiting-cost formula as DealCheck, with no advance.
+    const [a, b] = [1, 2].map((n) => {
+      const { metrics } = runDealCheck({ orderValue: v[`value${n}`], expectedCost: v[`cost${n}`], creditDays: v[`days${n}`], advancePercent: 0 });
+      return metrics.netProfitAfterFinance;
+    });
+    const best = a >= b ? 1 : 2;
+    const money = (n) => `${n < 0 ? '−' : ''}${inr(Math.abs(n))}`;
+    let summary;
+    if (Math.max(a, b) <= 0) {
+      summary = L({ en: 'Neither order makes a profit.', ta: 'இரண்டு ஆர்டரிலும் லாபம் இல்லை.', hi: 'दोनों ऑर्डर में मुनाफा नहीं है।', te: 'రెండు ఆర్డర్లలోనూ లాభం లేదు.', hg: 'Dono order mein profit nahi hai.' });
+    } else if (a === b) {
+      summary = L({ en: 'Both orders give the same profit.', ta: 'இரண்டிலும் ஒரே லாபம்.', hi: 'दोनों में बराबर मुनाफा है।', te: 'రెండింటిలో సమాన లాభం.', hg: 'Dono mein barabar profit hai.' });
+    } else {
+      summary = L({ en: `Order ${best} is better.`, ta: `ஆர்டர் ${best} சிறந்தது.`, hi: `ऑर्डर ${best} बेहतर है।`, te: `ఆర్డర్ ${best} మేలు.`, hg: `Order ${best} behtar hai.` });
+    }
+    const label = L({ en: 'real profit', ta: 'உண்மை லாபம்', hi: 'असली मुनाफा', te: 'నిజ లాభం', hg: 'asli profit' });
+    return { lines: [`1: ${label} ${money(a)}`, `2: ${label} ${money(b)}`], summary: `${summary} 1: ${money(a)}, 2: ${money(b)}.`, best };
   }
   const lasts = v.stock / v.daily;
   const short = Math.max(0, v.days * v.daily - v.stock);

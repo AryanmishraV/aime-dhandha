@@ -1,7 +1,7 @@
 // Layer 2: Deterministic Financial & Deal-Risk Calculator
 // JavaScript computes all money, working capital, confidence, and thresholds — never an LLM.
 
-import { evaluateMsmeStatutoryRules, BUSINESS_TYPES } from './msmeRules';
+import { evaluateMsmeStatutoryRules, BUSINESS_TYPES } from './msmeRules.js';
 
 export function formatINR(amount) {
   const num = Number.isFinite(Number(amount)) ? Math.round(Number(amount)) : 0;
@@ -127,7 +127,7 @@ export function runDealCheck(input) {
       verdict: 'NEED_INFO',
       verdictLabel: 'Enter 3 QuickStart Answers',
       riskScore: 0,
-      riskFlags: ['Speak or enter order value, expected cost, and payment days to run DealCheck.'],
+      riskFlags: [{ code: 'risk_enter' }],
       metrics: null,
       recommendations: null,
       statutory,
@@ -141,50 +141,38 @@ export function runDealCheck(input) {
 
   if (estimatedProfit <= 0) {
     riskScore += 60;
-    riskFlags.push(`Order is loss-making or breakeven (${formatINR(estimatedProfit)}).`);
+    riskFlags.push({ code: 'risk_loss', params: { profit: formatINR(estimatedProfit) } });
   } else if (netMarginPercent < 10) {
     riskScore += 25;
-    riskFlags.push(
-      `Thin net margin (${netMarginPercent.toFixed(1)}%) after ~${formatINR(financeCostEstimate)} working-capital carry cost.`
-    );
+    riskFlags.push({ code: 'risk_thin', params: { pct: netMarginPercent.toFixed(1), cost: formatINR(financeCostEstimate) } });
   }
 
   if (statutory.status === 'EXCEEDS_STATUTORY_LIMIT') {
     riskScore += 25;
-    riskFlags.push(
-      `${creditDays}-day payment term exceeds the ${statutory.statutoryLimitDays}-day MSMED Act Section 15 cap.`
-    );
+    riskFlags.push({ code: 'risk_law', params: { days: creditDays, limit: statutory.statutoryLimitDays } });
   } else if (creditDays > 45) {
     riskScore += 20;
-    riskFlags.push(`Long ${creditDays}-day credit cycle locks up ${formatINR(upfrontCashRequired)} in production cash.`);
+    riskFlags.push({ code: 'risk_long', params: { days: creditDays, cash: formatINR(upfrontCashRequired) } });
   }
 
   if (upfrontCashRequired > 0 && advancePercent < 20 && creditDays >= 30) {
     riskScore += 20;
-    riskFlags.push(
-      `You must self-finance ${formatINR(upfrontCashRequired)} upfront before collecting customer payment.`
-    );
+    riskFlags.push({ code: 'risk_selffund', params: { cash: formatINR(upfrontCashRequired) } });
   }
 
   if (cashShortfall !== null && cashShortfall > 0) {
     riskScore += 30;
-    riskFlags.push(
-      `Cash crunch alert: Upfront production cost exceeds your ${formatINR(availableCash)} cash buffer by ${formatINR(cashShortfall)}.`
-    );
+    riskFlags.push({ code: 'risk_cash', params: { have: formatINR(availableCash), short: formatINR(cashShortfall) } });
   }
 
   if (buyerPastDueAmount > 0) {
     riskScore += 30;
-    riskFlags.push(
-      `Customer already owes ${formatINR(buyerPastDueAmount)} overdue. Recommend credit hold until pending dues clear.`
-    );
+    riskFlags.push({ code: 'risk_overdue', params: { due: formatINR(buyerPastDueAmount) } });
   }
 
   if (buyerAvgDelayDays >= 15) {
     riskScore += 15;
-    riskFlags.push(
-      `Customer typically pays ${buyerAvgDelayDays} days late (realistic wait: ~${effectiveWaitDays} days).`
-    );
+    riskFlags.push({ code: 'risk_late', params: { delay: buyerAvgDelayDays, wait: effectiveWaitDays } });
   }
 
   // 5. Negotiation intelligence (safe counter-offer terms)
