@@ -91,9 +91,9 @@ npm test            # unit tests for the engine and the API guards
 npm run build       # production build into dist/
 ```
 
-The suite covers margin, advance, working-capital and financing maths; cash shortfall; buyer overdue exposure; risk scoring and verdicts; recommended advance and minimum safe price (including a property-style check that the price really delivers the target margin); missing and invalid inputs; the 15, 45 and 46-day boundaries; tax-year transitions around 31 March / 1 April; the Bank Rate schedule; and the extraction endpoint's validation, origin check, rate limit, timeout and error handling (with the upstream API mocked).
+The suite covers margin, advance, working-capital and financing maths; cash shortfall; buyer overdue exposure; risk scoring and verdicts; recommended advance and minimum safe price (including a property-style check that the price really delivers the target margin); missing and invalid inputs; the 15, 45 and 46-day boundaries; monthly-compound Section 16 interest against independently computed figures; order, invoice, delivery and acceptance dates (deemed acceptance, written objection, missing and contradictory dates); leap years; payment-date boundaries including future dates; tax-year transitions around 31 March / 1 April; the Bank Rate schedule; and the extraction endpoint's validation, origin check, rate limit, timeout and error handling (with the upstream API mocked).
 
-GitHub Actions (`.github/workflows/ci.yml`) runs `npm ci`, `npm test` and `npm run build` on every push to `main` and every pull request.
+GitHub Actions (`.github/workflows/ci.yml`) runs `npm ci`, `npm test` and `npm run build` on every push to `main` and every pull request. `npm ci` requires a committed `package-lock.json`; generate it with `npm install --package-lock-only` and commit it.
 
 Deployment: import the repository into Vercel (Vite preset) and add `ANTHROPIC_API_KEY` if you want AI extraction. The Docker image installs with `npm ci` for reproducible builds.
 
@@ -104,7 +104,8 @@ Rates and legal references live in `src/engine/regulatoryConfig.js`, not in the 
 - **RBI Bank Rate: 6.25%** from 4 December 2026. Source: RBI press release 2026-2027/1638, *Monetary Policy Statement, 2026-27, Resolution of the MPC, December 2 to 4, 2026* ([rbi.org.in](https://rbi.org.in/Scripts/BS_PressReleaseDisplay.aspx?prid=64116)). The release states the Bank Rate "stands adjusted" at 6.25% without a separate effective date, so the announcement date is used. Section 16 interest is therefore estimated at 3 x 6.25% = **18.75% p.a.** for dates on or after that day.
 - The previous 5.75% value is kept for earlier dates only and is marked **unverified** in the code.
 - The rate is a dated table, not a fixed constant. **To update it:** add one entry at the top of `BANK_RATE_SCHEDULE` (effective date, rate, RBI reference), then run `npm test`.
-- **Income-tax Act, 2025, Section 37(2)(g)** covers amounts payable to a micro or small enterprise beyond the Section 15 MSMED time limit; they are deductible only on actual payment. **Section 37(3)** (payment by the return due date) applies to sub-section (2) amounts *except* clause (g). The text was checked against a published reproduction of the Act; confirm wording against the official Gazette or incometaxindia.gov.in before relying on it.
+- **Income-tax Act, 2025, Section 37.** Sub-section (1): the sums in sub-section (2) are deductible only in the tax year they are actually paid. Clause **(2)(g)**: an amount payable to a micro or small enterprise beyond the time limit in Section 15 of the MSMED Act. Sub-section **(3)**: for sub-section (2) sums *other than clause (g)*, payment after the liability year but by the return due date under section 263(1) still counts for the liability year. **Verification status:** these provisions were checked against the Income Tax Department's published Section 37 page and against the Gazette corrigendum of 30 January 2026 (which contains no correction to Section 37), and the Finance Bill 2026's list of clauses shows no amendment to Section 37. The verbatim text of Section 37 in the Gazette copy of Act 30 of 2025 was **not** retrieved, so confirm the exact wording there before relying on it.
+- **MSMED Act, 2006, Sections 15 and 16** are unchanged by the MSMED (Amendment) Act, 2026 (Act 16 of 2026), which inserted a new Section 15A for TReDS settlement by central public sector enterprises. Section 16 is modelled as: compound interest with monthly rests at three times the RBI Bank Rate, from the appointed day (or the day after the agreed date).
 - **Financing rate (18% p.a.)** is an *illustrative* working-capital borrowing cost, not a lender quote. It is configurable: `runDealCheck(input, { financingRateAnnual: 0.12 })`, and the assumption is returned with every result.
 
 ### How tax-year timing is decided
@@ -116,13 +117,29 @@ The buyer's deduction year depends on the **actual payment date**, never on a pr
 - Paid beyond the limit in a later tax year: the deduction moves to the year of payment.
 - **No actual payment date entered:** AIME returns a *conditional estimate* with a disclaimer and shows no deduction year. In the UI, use the optional "Actual Payment Date" field once payment is made.
 
-The tax year is taken as 1 April to 31 March, and the order/acceptance date is used as the date the liability arose.
+A deduction year is shown only when **all** of these hold: the acceptance date is confirmed, an actual payment date was entered, it is not before acceptance, and it is not after today's date (a future date is a plan, not a payment). Otherwise the result is conditional and no year is shown.
+
+The tax year is taken as 1 April to 31 March. The acceptance date is also used as the date the liability arose.
+
+### How the Section 15 clock is started
+
+The order date, the invoice date and the legal acceptance date are three different things, and the engine never substitutes one for another.
+
+- **Order date and invoice date** are informational. They never start the clock; they are only checked for consistency (for example, delivery or an invoice dated before the order is rejected as an invalid combination).
+- **Acceptance date** (MSMED Act Section 2(b)) is derived from the **delivery date** and whether the buyer **objected in writing within 15 days of delivery**:
+  - no written objection: the day of actual delivery is the day of deemed acceptance;
+  - written objection: the day the supplier removed the objection (if it is not yet removed, acceptance has not happened and no due date is shown);
+  - an acceptance date can also be supplied directly.
+- **Due date** = acceptance date + 45 days with a written agreement, or + 15 days (the "appointed day" period) without one.
+- **Missing or unconfirmed acceptance information is handled conservatively.** With no delivery or acceptance information there is no due date, no date-based lateness and no deduction year; only the day-count comparison (for example 60 days against the 45-day cap) still runs. With a delivery date but the objection question unanswered, the date is marked *provisional* and tax-year results stay conditional.
 
 ## Known limitations
 
 - **Awareness tool, not advice.** Legal and tax outputs are estimates; confirm with a Chartered Accountant or lawyer.
-- **Acceptance date:** the engine uses the order date as the Section 15 acceptance date. Deemed-acceptance rules and disputes about acceptance are not modelled.
-- **Interest is approximate:** one Bank Rate (as of the calculation date) is applied for the whole delay and months are treated as 30 days.
+- **Acceptance date:** derived from the delivery date, the written-objection answer and the objection-removal date as described above. Disputes about whether goods conform, partial deliveries and multiple deliveries under one order are not modelled; each calculation covers one delivery.
+- **Written agreement shorter than 45 days:** the engine treats a written agreement as allowing up to the 45-day maximum. If the agreement fixes a shorter period, that agreed date applies under Section 15 and the engine understates lateness.
+- **Year-end reading of Section 37(2)(g):** lateness is tested at the actual payment date. When the Section 15 limit ended only after the accrual year closed, the Act's wording does not say whether it is tested at payment or at year-end; the result then carries a note to confirm the year with a Chartered Accountant.
+- **Interest is approximate:** it is compound interest with monthly rests at 3x the Bank Rate, but one Bank Rate (as of the calculation date) is applied for the whole delay and rests are treated as 30-day months, with simple interest on the odd days. Real rests fall on calendar months.
 - **Simplifying assumptions:** all production cost is paid up front, any advance arrives on day 0, GST and other taxes are ignored, and the buyer pays after the credit period plus their average delay. Cost inputs are the owner's own estimates.
 - **Risk score and verdict thresholds are heuristic rules** designed for explainability, not a statistically calibrated credit model.
 - **Rate limiting is per serverless instance.** `api/extract-deal.js` keeps an in-memory counter, so each warm instance has its own and counters reset on cold start; the effective limit is roughly the limit multiplied by the number of warm instances. The same-origin check only stops other websites calling it from a browser; it is not authentication. For hard protection, set a spend limit on your Anthropic account, or move rate limiting to shared storage (for example a Redis-backed limiter) if usage grows.
