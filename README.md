@@ -63,7 +63,7 @@ React 18, Vite 6, Tailwind CSS 3, lucide-react. Serverless function on Vercel (N
 Requires Node.js 20 or newer (22 recommended).
 
 ```bash
-npm ci          # exact versions from package-lock.json
+npm install     # installs dependencies (lockfile not yet committed)
 npm run dev     # http://localhost:3000
 ```
 
@@ -93,7 +93,7 @@ npm run build       # production build into dist/
 
 The suite covers margin, advance, working-capital and financing maths; cash shortfall; buyer overdue exposure; risk scoring and verdicts; recommended advance and minimum safe price (including a property-style check that the price really delivers the target margin); missing and invalid inputs; the 15, 45 and 46-day boundaries; monthly-compound Section 16 interest against independently computed figures; order, invoice, delivery and acceptance dates (deemed acceptance, written objection, missing and contradictory dates); leap years; payment-date boundaries including future dates; tax-year transitions around 31 March / 1 April; the Bank Rate schedule; and the extraction endpoint's validation, origin check, rate limit, timeout and error handling (with the upstream API mocked).
 
-GitHub Actions (`.github/workflows/ci.yml`) runs `npm ci`, `npm test` and `npm run build` on every push to `main` and every pull request. `npm ci` requires a committed `package-lock.json`; generate it with `npm install --package-lock-only` and commit it.
+GitHub Actions (`.github/workflows/ci.yml`) runs `npm ci`, `npm test` and `npm run build` on every push to `main` and every pull request. A committed `package-lock.json` is still recommended for fully reproducible installs. Until one is generated and committed, CI and Docker use `npm install` rather than `npm ci`.
 
 Deployment: import the repository into Vercel (Vite preset) and add `ANTHROPIC_API_KEY` if you want AI extraction. The Docker image installs with `npm ci` for reproducible builds.
 
@@ -137,7 +137,7 @@ The order date, the invoice date and the legal acceptance date are three differe
 
 - **Awareness tool, not advice.** Legal and tax outputs are estimates; confirm with a Chartered Accountant or lawyer.
 - **Acceptance date:** derived from the delivery date, the written-objection answer and the objection-removal date as described above. Disputes about whether goods conform, partial deliveries and multiple deliveries under one order are not modelled; each calculation covers one delivery.
-- **Written agreement shorter than 45 days:** the engine treats a written agreement as allowing up to the 45-day maximum. If the agreement fixes a shorter period, that agreed date applies under Section 15 and the engine understates lateness.
+- **Written payment period:** when a written agreement exists, the deal's entered credit period is treated as the agreed payment period, capped at 45 days. The UI does not separately capture the agreement's exact payment clause, so the entered credit period must match the written contract.
 - **Year-end reading of Section 37(2)(g):** lateness is tested at the actual payment date. When the Section 15 limit ended only after the accrual year closed, the Act's wording does not say whether it is tested at payment or at year-end; the result then carries a note to confirm the year with a Chartered Accountant.
 - **Interest is approximate:** it is compound interest with monthly rests at 3x the Bank Rate, but one Bank Rate (as of the calculation date) is applied for the whole delay and rests are treated as 30-day months, with simple interest on the odd days. Real rests fall on calendar months.
 - **Simplifying assumptions:** all production cost is paid up front, any advance arrives on day 0, GST and other taxes are ignored, and the buyer pays after the credit period plus their average delay. Cost inputs are the owner's own estimates.
