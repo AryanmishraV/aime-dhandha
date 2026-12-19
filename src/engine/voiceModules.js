@@ -200,7 +200,8 @@ export function moduleResult(state, lang = 'en') {
     // Same waiting-cost formula as DealCheck, with no advance.
     const [a, b] = [1, 2].map((n) => {
       const { metrics } = runDealCheck({ orderValue: v[`value${n}`], expectedCost: v[`cost${n}`], creditDays: v[`days${n}`], advancePercent: 0 });
-      return metrics.netProfitAfterFinance;
+      // metrics is null when a figure is missing/invalid; fall back to the plain order - cost difference.
+      return metrics ? metrics.netProfitAfterFinance : (Number(v[`value${n}`]) || 0) - (Number(v[`cost${n}`]) || 0);
     });
     const best = a >= b ? 1 : 2;
     const money = (n) => `${n < 0 ? '−' : ''}${inr(Math.abs(n))}`;

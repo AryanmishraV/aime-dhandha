@@ -145,7 +145,14 @@ export default function App() {
     buyerPastDueAmount: '',
     buyerAvgDelayDays: '',
     hasDetailedCosts: false,
-    orderDateIso: new Date().toISOString().slice(0, 10),
+    // Dates are optional and start blank: none is assumed. Only delivery / objection / acceptance information
+    // starts the Section 15 clock; the order and invoice dates are informational and used for consistency checks.
+    orderDateIso: '',
+    invoiceDateIso: '',
+    deliveryDateIso: '',
+    buyerObjection: 'unknown', // 'unknown' | 'none' | 'raised' (written objection within 15 days of delivery)
+    objectionRemovedDateIso: '',
+    actualPaymentDateIso: '', // optional: set only when payment has actually been made
   });
 
   // Voice & UI helpers
@@ -1071,7 +1078,7 @@ export default function App() {
                             }
                             className="h-3.5 w-3.5 rounded text-indigo-600"
                           />
-                          {t('Written payment agreement exists (45-day cap; 15 days if unchecked)')}
+                          {t('Written payment agreement exists (entered term applies, up to 45 days; 15 days if unchecked)')}
                         </label>
                       </div>
                     )}
@@ -1262,7 +1269,7 @@ export default function App() {
                           </div>
                           <div>
                             <label className="mb-1 block font-medium text-slate-600">
-                              {t('Order / Acceptance Date')}
+                              {t('Order Date (optional)')}
                             </label>
                             <input
                               type="date"
@@ -1272,6 +1279,82 @@ export default function App() {
                               }
                               className="w-full rounded-lg border border-slate-300 px-2 py-1.5 text-slate-900"
                             />
+                          </div>
+                          <div>
+                            <label className="mb-1 block font-medium text-slate-600">
+                              {t('Invoice Date (optional)')}
+                            </label>
+                            <input
+                              type="date"
+                              value={form.invoiceDateIso}
+                              onChange={(e) =>
+                                setForm((p) => ({ ...p, invoiceDateIso: e.target.value }))
+                              }
+                              className="w-full rounded-lg border border-slate-300 px-2 py-1.5 text-slate-900"
+                            />
+                          </div>
+                          <div>
+                            <label className="mb-1 block font-medium text-slate-600">
+                              {t('Delivery Date (optional)')}
+                            </label>
+                            <input
+                              type="date"
+                              value={form.deliveryDateIso}
+                              onChange={(e) =>
+                                setForm((p) => ({ ...p, deliveryDateIso: e.target.value }))
+                              }
+                              className="w-full rounded-lg border border-slate-300 px-2 py-1.5 text-slate-900"
+                            />
+                          </div>
+                          <div>
+                            <label className="mb-1 block font-medium text-slate-600">
+                              {t('Buyer objected in writing within 15 days of delivery?')}
+                            </label>
+                            <select
+                              value={form.buyerObjection || 'unknown'}
+                              onChange={(e) =>
+                                setForm((p) => ({ ...p, buyerObjection: e.target.value }))
+                              }
+                              className="w-full rounded-lg border border-slate-300 px-2 py-1.5 text-slate-900"
+                            >
+                              <option value="unknown">{t('Not sure / not answered')}</option>
+                              <option value="none">{t('No objection')}</option>
+                              <option value="raised">{t('Yes, objected in writing')}</option>
+                            </select>
+                          </div>
+                          {form.buyerObjection === 'raised' && (
+                            <div>
+                              <label className="mb-1 block font-medium text-slate-600">
+                                {t('Objection removed on (optional)')}
+                              </label>
+                              <input
+                                type="date"
+                                value={form.objectionRemovedDateIso}
+                                onChange={(e) =>
+                                  setForm((p) => ({ ...p, objectionRemovedDateIso: e.target.value }))
+                                }
+                                className="w-full rounded-lg border border-slate-300 px-2 py-1.5 text-slate-900"
+                              />
+                            </div>
+                          )}
+                          <p className="col-span-2 text-[11px] text-slate-500">
+                            {t('The 45-day clock runs from acceptance or deemed acceptance (usually the delivery date), not from the order or invoice date. Without this information no due date or tax year is shown.')}
+                          </p>
+                          <div>
+                            <label className="mb-1 block font-medium text-slate-600">
+                              {t('Actual Payment Date (optional)')}
+                            </label>
+                            <input
+                              type="date"
+                              value={form.actualPaymentDateIso}
+                              onChange={(e) =>
+                                setForm((p) => ({ ...p, actualPaymentDateIso: e.target.value }))
+                              }
+                              className="w-full rounded-lg border border-slate-300 px-2 py-1.5 text-slate-900"
+                            />
+                            <p className="mt-1 text-[11px] text-slate-500">
+                              {t('Leave blank if not paid yet: tax-year effects then show as an estimate only.')}
+                            </p>
                           </div>
                         </div>
                         <label className="flex items-center gap-2 pt-1 text-slate-700">
@@ -1358,7 +1441,7 @@ export default function App() {
                           {result.metrics.effectiveWaitDays} {t('days')}
                         </div>
                         <div className="text-[11px] text-slate-500">
-                          ~{formatINR(result.metrics.financeCostEstimate)} {t('finance cost')}
+                          ~{formatINR(result.metrics.financeCostEstimate)} {t('finance cost')} · {t('illustrative 18% p.a.')}
                         </div>
                       </div>
                       <div className="rounded-xl bg-white/90 p-2.5">
@@ -1425,6 +1508,11 @@ export default function App() {
                   <p className="mt-1 text-xs leading-relaxed text-slate-600">
                     {result.statutory.explanation}
                   </p>
+                  {result.statutory.acceptance && result.statutory.acceptance.status !== 'CONFIRMED' && (
+                    <p className="mt-2 rounded-xl bg-slate-50 p-2.5 text-xs text-slate-700">
+                      {result.statutory.acceptance.note}
+                    </p>
+                  )}
                   {result.statutory.taxImpactNote && (
                     <div className="mt-2.5 rounded-xl bg-amber-50 p-2.5 text-xs text-amber-900">
                       {result.statutory.taxImpactNote}

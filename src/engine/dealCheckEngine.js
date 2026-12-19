@@ -3,6 +3,12 @@
 
 import { evaluateMsmeStatutoryRules, BUSINESS_TYPES } from './msmeRules.js';
 
+/** Illustrative informal/working-capital borrowing cost (p.a.). Not a lender quote; override via options. */
+export const DEFAULT_FINANCING_RATE_ANNUAL = 0.18;
+export const FINANCING_RATE_LABEL = 'Illustrative assumption (18% p.a.), not a lender quote';
+/** Net margin (after financing cost) below which a deal is flagged thin and below which minSafePrice aims. */
+export const TARGET_NET_MARGIN_PERCENT = 10;
+
 export function formatINR(amount) {
   const num = Number.isFinite(Number(amount)) ? Math.round(Number(amount)) : 0;
   return new Intl.NumberFormat('en-IN', {
@@ -13,34 +19,32 @@ export function formatINR(amount) {
 }
 
 /**
+ * Reads an optional numeric field. Blank/absent => { value: null, issue: null } (not provided).
+ * Non-numeric or negative => { value: null, issue } so bad data is reported, never silently used.
+ */
+function readOptional(raw, field) {
+  if (raw === '' || raw === null || raw === undefined) return { value: null, issue: null };
+  const n = Number(raw);
+  if (!Number.isFinite(n) || n < 0) return { value: null, issue: { field, reason: 'invalid_number' } };
+  return { value: n, issue: null };
+}
+
+/**
  * Deterministic confidence indicator so AIME works with partial inputs
  * and transparently flags missing financial records.
  */
-function computeConfidence({ availableCash, buyerPastDueAmount, buyerAvgDelayDays, hasDetailedCosts }) {
+function computeConfidence({ hasCash, hasBuyerHistory, hasDetailedCosts }) {
   let score = 1; // Base: 3 QuickStart inputs
   const missing = [];
 
-  if (availableCash !== null && availableCash !== '' && Number(availableCash) >= 0) {
-    score += 1;
-  } else {
-    missing.push('Available cash buffer');
-  }
+  if (hasCash) score += 1;
+  else missing.push('Available cash buffer');
 
-  const hasBuyerData =
-    (buyerPastDueAmount !== null && buyerPastDueAmount !== '' && Number(buyerPastDueAmount) >= 0) ||
-    (buyerAvgDelayDays !== null && buyerAvgDelayDays !== '' && Number(buyerAvgDelayDays) > 0);
+  if (hasBuyerHistory) score += 1;
+  else missing.push('Customer payment history');
 
-  if (hasBuyerData) {
-    score += 1;
-  } else {
-    missing.push('Customer payment history');
-  }
-
-  if (hasDetailedCosts) {
-    score += 1;
-  } else {
-    missing.push('Itemized cost breakdown (raw material, labour, transport)');
-  }
+  if (hasDetailedCosts) score += 1;
+  else missing.push('Itemized cost breakdown (raw material, labour, transport)');
 
   if (score <= 1) {
     return {
@@ -67,33 +71,85 @@ function computeConfidence({ availableCash, buyerPastDueAmount, buyerAvgDelayDay
 }
 
 /**
+ * Lowest selling price that still leaves TARGET_NET_MARGIN_PERCENT after financing cost, holding the
+ * advance PERCENT and credit terms fixed (the advance, and so the financing need, scales with price).
+ *
+ *   net = P - cost - k * max(0, cost - a*P),   k = rate * waitDays / 365,  a = advance fraction
+ *   need net >= m * P  =>  P >= cost (1 + k) / (1 - m + k*a)   while cost - a*P > 0, else P >= cost / (1 - m)
+ *
+ * Rounded UP so the target is never missed: to ₹100 for small orders, ₹1,000 otherwise.
+ */
+export function computeMinSafePrice({ expectedCost, advanceFraction, financingRate, waitDays, targetMargin = TARGET_NET_MARGIN_PERCENT / 100 }) {
+  if (!(expectedCost > 0)) return null;
+  const k = financingRate * (waitDays / 365);
+  const keep = 1 - targetMargin;
+  let price = (expectedCost * (1 + k)) / (keep + k * advanceFraction);
+  if (advanceFraction * price >= expectedCost) price = expectedCost / keep; // advance covers all costs: no financing
+  const step = expectedCost < 20000 ? 100 : 1000;
+  return Math.ceil(price / step) * step;
+}
+
+/**
  * Evaluates a B2B order across 5 dimensions:
  * 1. Profit reality
  * 2. Customer payment behaviour
  * 3. Payment-term & regulatory risk
  * 4. Working-capital impact
  * 5. Negotiation intelligence
+ *
+ * Key modelling assumptions (also returned in `assumptions`): all production cost is paid up front;
+ * any advance arrives on day 0; the balance arrives after creditDays + the buyer's average delay;
+ * GST and other taxes are excluded; financing cost uses `options.financingRateAnnual`.
  */
-export function runDealCheck(input) {
-  const orderValue = Math.max(0, Number(input.orderValue) || 0);
-  const expectedCost = Math.max(0, Number(input.expectedCost) || 0);
-  const creditDays = Math.max(0, Number(input.creditDays) || 0);
-  const advancePercent = Math.min(100, Math.max(0, Number(input.advancePercent) || 0));
+export function runDealCheck(input = {}, options = {}) {
+  const financingRate = Number.isFinite(options.financingRateAnnual) && options.financingRateAnnual >= 0
+    ? options.financingRateAnnual
+    : DEFAULT_FINANCING_RATE_ANNUAL;
 
-  const availableCash =
-    input.availableCash === '' || input.availableCash === null || input.availableCash === undefined
-      ? null
-      : Math.max(0, Number(input.availableCash));
+  const inputIssues = [];
+  const read = (raw, field) => {
+    const r = readOptional(raw, field);
+    if (r.issue) inputIssues.push(r.issue);
+    return r.value;
+  };
 
-  const buyerPastDueAmount =
-    input.buyerPastDueAmount === '' || input.buyerPastDueAmount === null || input.buyerPastDueAmount === undefined
-      ? 0
-      : Math.max(0, Number(input.buyerPastDueAmount));
+  const orderValue = read(input.orderValue, 'orderValue') ?? 0;
+  const expectedCost = read(input.expectedCost, 'expectedCost') ?? 0;
+  const creditDaysInput = read(input.creditDays, 'creditDays');
+  const creditDays = creditDaysInput ?? 0;
+  const advanceInput = read(input.advancePercent, 'advancePercent');
+  const advancePercent = Math.min(100, advanceInput ?? 0);
 
-  const buyerAvgDelayDays =
-    input.buyerAvgDelayDays === '' || input.buyerAvgDelayDays === null || input.buyerAvgDelayDays === undefined
-      ? 0
-      : Math.max(0, Number(input.buyerAvgDelayDays));
+  const availableCash = read(input.availableCash, 'availableCash');
+  const pastDueInput = read(input.buyerPastDueAmount, 'buyerPastDueAmount');
+  const delayInput = read(input.buyerAvgDelayDays, 'buyerAvgDelayDays');
+  const buyerPastDueAmount = pastDueInput ?? 0;
+  const buyerAvgDelayDays = delayInput ?? 0;
+
+  const hasBuyerHistory = pastDueInput !== null || delayInput !== null;
+  const confidence = computeConfidence({
+    hasCash: availableCash !== null,
+    hasBuyerHistory,
+    hasDetailedCosts: Boolean(input.hasDetailedCosts),
+  });
+
+  // Defaults that silently assume statutory protection are recorded, not hidden.
+  const assumptions = {
+    financingRateAnnual: financingRate,
+    financingRateLabel: FINANCING_RATE_LABEL,
+    targetNetMarginPercent: TARGET_NET_MARGIN_PERCENT,
+    costsPaidUpfront: true,
+    advanceReceivedOnDay0: true,
+    gstExcluded: true,
+    defaultedInputs: [],
+  };
+  if (input.businessType === undefined) assumptions.defaultedInputs.push('businessType (assumed Micro/Small manufacturer)');
+  if (input.hasPreContractUdyam === undefined) assumptions.defaultedInputs.push('hasPreContractUdyam (assumed true)');
+  if (input.hasWrittenAgreement === undefined) assumptions.defaultedInputs.push('hasWrittenAgreement (assumed true)');
+  if (creditDaysInput === null) assumptions.defaultedInputs.push('creditDays (not provided)');
+  // No date is ever assumed: the Section 15 clock starts at acceptance / deemed acceptance, which is derived only
+  // from delivery, objection and acceptance inputs. If those are missing, statutory.acceptance says so and no due
+  // date or deduction year is produced.
 
   // 1. Profit reality
   const estimatedProfit = orderValue - expectedCost;
@@ -104,9 +160,8 @@ export function runDealCheck(input) {
   const balanceReceivable = Math.max(0, orderValue - advanceAmount);
   const upfrontCashRequired = Math.max(0, expectedCost - advanceAmount);
 
-  // Illustrative 18% p.a. MSME informal/working-capital financing cost
   const effectiveWaitDays = creditDays + buyerAvgDelayDays;
-  const financeCostEstimate = Math.round(upfrontCashRequired * 0.18 * (effectiveWaitDays / 365));
+  const financeCostEstimate = Math.round(upfrontCashRequired * financingRate * (effectiveWaitDays / 365));
   const netProfitAfterFinance = estimatedProfit - financeCostEstimate;
   const netMarginPercent = orderValue > 0 ? (netProfitAfterFinance / orderValue) * 100 : 0;
 
@@ -120,9 +175,22 @@ export function runDealCheck(input) {
     proposedCreditDays: creditDays,
     balanceDueAmount: balanceReceivable,
     orderDateIso: input.orderDateIso,
+    invoiceDateIso: input.invoiceDateIso,
+    deliveryDateIso: input.deliveryDateIso,
+    acceptanceDateIso: input.acceptanceDateIso,
+    buyerObjection: input.buyerObjection,
+    objectionRemovedDateIso: input.objectionRemovedDateIso,
+    actualPaymentDateIso: input.actualPaymentDateIso ?? null,
+    asOfDateIso: input.asOfDateIso || undefined,
   });
 
-  if (orderValue === 0) {
+  // The three QuickStart inputs must all be present before any recommendation is shown.
+  const missingQuickStart = [];
+  if (!(orderValue > 0)) missingQuickStart.push('orderValue');
+  if (!(expectedCost > 0)) missingQuickStart.push('expectedCost');
+  if (creditDaysInput === null) missingQuickStart.push('creditDays');
+
+  if (missingQuickStart.length > 0) {
     return {
       verdict: 'NEED_INFO',
       verdictLabel: 'Enter 3 QuickStart Answers',
@@ -131,7 +199,11 @@ export function runDealCheck(input) {
       metrics: null,
       recommendations: null,
       statutory,
-      confidence: computeConfidence(input),
+      confidence,
+      isConditional: true,
+      missingQuickStart,
+      inputIssues,
+      assumptions,
     };
   }
 
@@ -142,7 +214,7 @@ export function runDealCheck(input) {
   if (estimatedProfit <= 0) {
     riskScore += 60;
     riskFlags.push({ code: 'risk_loss', params: { profit: formatINR(estimatedProfit) } });
-  } else if (netMarginPercent < 10) {
+  } else if (netMarginPercent < TARGET_NET_MARGIN_PERCENT) {
     riskScore += 25;
     riskFlags.push({ code: 'risk_thin', params: { pct: netMarginPercent.toFixed(1), cost: formatINR(financeCostEstimate) } });
   }
@@ -175,16 +247,24 @@ export function runDealCheck(input) {
     riskFlags.push({ code: 'risk_late', params: { delay: buyerAvgDelayDays, wait: effectiveWaitDays } });
   }
 
+  const cappedRiskScore = Math.min(100, riskScore);
+
   // 5. Negotiation intelligence (safe counter-offer terms)
   let recommendedAdvancePct = advancePercent;
-  if (cashShortfall !== null && cashShortfall > 0 && orderValue > 0) {
+  if (cashShortfall !== null && cashShortfall > 0) {
     const neededAdvance = expectedCost - availableCash;
-    recommendedAdvancePct = Math.min(60, Math.max(25, Math.ceil(((neededAdvance / orderValue) * 100) / 5) * 5));
+    const neededPct = Math.ceil(((neededAdvance / orderValue) * 100) / 5) * 5;
+    // Never recommend less advance than already offered; cap at 60% as a realistic ask.
+    recommendedAdvancePct = Math.max(advancePercent, Math.min(60, Math.max(25, neededPct)));
   } else if (creditDays > 30 && advancePercent < 25) {
     recommendedAdvancePct = 25;
   }
 
   const recommendedAdvanceAmount = Math.round((orderValue * recommendedAdvancePct) / 100);
+  const upfrontAtRecommended = Math.max(0, expectedCost - recommendedAdvanceAmount);
+  // null when cash is unknown; false when even the recommended advance leaves the cash gap open.
+  const recommendedAdvanceCoversShortfall = availableCash === null ? null : upfrontAtRecommended <= availableCash;
+
   const recommendedCreditDays =
     statutory.isProtected && statutory.statutoryLimitDays
       ? Math.min(creditDays, statutory.statutoryLimitDays)
@@ -196,26 +276,27 @@ export function runDealCheck(input) {
   if (
     estimatedProfit <= 0 ||
     (buyerPastDueAmount > orderValue * 0.5 && advancePercent < 50) ||
-    riskScore >= 80
+    cappedRiskScore >= 80
   ) {
     verdict = 'REJECT';
     verdictLabel = 'Do Not Accept As-Is (High Risk)';
-  } else if (riskScore >= 25) {
+  } else if (cappedRiskScore >= 25) {
     verdict = 'NEGOTIATE';
     verdictLabel = 'Accept Only After Negotiation';
   }
 
-  const confidence = computeConfidence({
-    availableCash,
-    buyerPastDueAmount: input.buyerPastDueAmount,
-    buyerAvgDelayDays: input.buyerAvgDelayDays,
-    hasDetailedCosts: Boolean(input.hasDetailedCosts),
-  });
+  // A clean result built on missing cash or customer history is not "safe": the cash shortfall and
+  // buyer-overdue checks could not run. Keep the ACCEPT direction but label it as unverified.
+  let isConditional = false;
+  if (verdict === 'ACCEPT' && (availableCash === null || !hasBuyerHistory)) {
+    isConditional = true;
+    verdictLabel = 'Looks OK, Verify Missing Details';
+  }
 
   return {
     verdict,
     verdictLabel,
-    riskScore: Math.min(100, riskScore),
+    riskScore: cappedRiskScore,
     riskFlags,
     metrics: {
       orderValue,
@@ -233,16 +314,27 @@ export function runDealCheck(input) {
       netMarginPercent: Number(netMarginPercent.toFixed(1)),
       cashShortfall,
       buyerPastDueAmount,
+      // New exposure with this buyer if the order is accepted: old dues plus this order's unpaid balance.
+      buyerTotalExposure: buyerPastDueAmount + balanceReceivable,
     },
     recommendations: {
       recommendedAdvancePct,
       recommendedAdvanceAmount,
       recommendedCreditDays,
+      recommendedAdvanceCoversShortfall,
       clearOverdueFirst: buyerPastDueAmount > 0,
-      // Lowest price (rounded up to ₹1,000) that still leaves a 10% net margin after carry cost
-      minSafePrice: Math.ceil((expectedCost + financeCostEstimate) / 0.9 / 1000) * 1000,
+      // Lowest price that keeps the target net margin after carry cost at the CURRENT advance % and terms.
+      minSafePrice: computeMinSafePrice({
+        expectedCost,
+        advanceFraction: advancePercent / 100,
+        financingRate,
+        waitDays: effectiveWaitDays,
+      }),
     },
     statutory,
     confidence,
+    isConditional,
+    inputIssues,
+    assumptions,
   };
 }
