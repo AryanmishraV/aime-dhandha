@@ -628,7 +628,7 @@ test('an actual payment date drives the tax result and the interest days', () =>
 test('compliant terms but late actual payment is reported as exceeding the limit', () => {
   const r = rules({ deliveryDateIso: '2026-06-01', proposedCreditDays: 30, actualPaymentDateIso: '2026-08-01' });
   assert.equal(r.status, 'EXCEEDS_STATUTORY_LIMIT');
-  assert.equal(r.overdueDays, 16); // due 2026-07-16
+  assert.equal(r.overdueDays, 31); // agreed 30-day term: due 2026-07-01, paid 2026-08-01
 });
 
 test('invalid order date does not throw and yields no tax-year claim', () => {
