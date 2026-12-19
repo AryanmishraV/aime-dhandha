@@ -393,8 +393,10 @@ export function evaluateMsmeStatutoryRules({
   actualPaymentDateIso = null,
   asOfDateIso = todayIso(),
 }) {
-  const statutoryLimitDays = hasWrittenAgreement ? 45 : 15;
   const credit = Number.isFinite(Number(proposedCreditDays)) ? Math.max(0, Number(proposedCreditDays)) : 0;
+  // A written agreement may set a shorter payment period; 45 days is a ceiling, not an automatic entitlement.
+  // The deal's proposed credit term is the agreed period when a written agreement exists.
+  const statutoryLimitDays = hasWrittenAgreement ? Math.min(45, credit) : 15;
 
   // Wholesale & retail traders: registered for Priority Sector Lending only.
   if (businessType === BUSINESS_TYPES.WHOLESALE_DISTRIBUTOR) {
