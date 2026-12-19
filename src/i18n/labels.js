@@ -70,6 +70,7 @@ export const LABELS = {
   "Moderate Confidence": { ta: "மிதமான நம்பகம்", hi: "मध्यम भरोसा" },
   "High Confidence": { ta: "உயர் நம்பகம்", hi: "उच्च भरोसा" },
   "Safe to Accept": { ta: "ஏற்கலாம்", hi: "स्वीकार करना सुरक्षित" },
+  "Looks OK, Verify Missing Details": { ta: "இதுவரை சரி, விடுபட்ட விவரங்களைச் சரிபார்க்கவும்", hi: "अभी ठीक लगता है, बाकी जानकारी जाँचें" },
   "Accept Only After Negotiation": { ta: "பேச்சுவார்த்தைக்குப் பின் மட்டும் ஏற்கவும்", hi: "बातचीत के बाद ही स्वीकार करें" },
   "Do Not Accept As-Is (High Risk)": { ta: "இப்படியே ஏற்க வேண்டாம் (அதிக ஆபத்து)", hi: "ऐसे स्वीकार न करें (ज़्यादा जोखिम)" },
   "Enter 3 QuickStart Answers": { ta: "3 பதில்களை உள்ளிடவும்", hi: "3 जवाब भरें" },
@@ -424,6 +425,11 @@ const EXTRA = {
   "en": "Safe to accept",
   "te": "అంగీకరించవచ్చు",
   "hg": "Accept karna safe hai"
+ },
+ "Looks OK, Verify Missing Details": {
+  "en": "Looks OK, check the missing details",
+  "te": "ఇప్పటివరకు బాగుంది, లేని వివరాలు చూడండి",
+  "hg": "Abhi theek lagta hai, baaki details check karein"
  },
  "Accept Only After Negotiation": {
   "en": "Talk about terms first",
