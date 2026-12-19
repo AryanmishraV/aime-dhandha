@@ -13,6 +13,8 @@ AIME Dhandha helps a small Indian manufacturer or distributor decide whether to 
 
 ## Screenshots
 
+![3D hero](docs/hero-3d.png)
+
 | DealCheck verdict | Statutory rules and what-if | Voice assistant |
 | --- | --- | --- |
 | `<add screenshot>` | `<add screenshot>` | `<add screenshot>` |
@@ -24,6 +26,7 @@ AIME Dhandha helps a small Indian manufacturer or distributor decide whether to 
 - **MSME payment-rule awareness** (`src/engine/msmeRules.js`): MSMED Act Section 15 limits (45 days with a written agreement, 15 days without), Section 16 interest at three times the RBI Bank Rate with monthly rests, and buyer tax-deduction timing under Income-tax Act, 2025, Section 37(2)(g) and 37(3). Wholesale distributors get a commercial-risk mode instead.
 - **Voice input** in English, Hindi, Tamil, Telugu and Hinglish through the browser Web Speech API, with an offline rule-based parser and a read-back confirmation step. Small voice calculators (money left, compare two orders, trip cost, stock check, workforce cost).
 - **Live what-if sliders**, localized WhatsApp counter-offer text, overdue-receivables view with CSV import, and a local (browser-only) deal history.
+- **3D hero** (`src/ui/`): a draggable CSS-3D cube above the tabs showing the 45-day, 15-day and Section 16 interest rules. Its numbers come from `regulatoryConfig.js`, so they always match what the engine uses; it respects `prefers-reduced-motion`, pauses off-screen, and is isolated from the calculation code (see `tests/heroFacts.test.js`).
 - **Optional AI extraction** (`api/extract-deal.js`): a serverless function that turns a spoken sentence into numbers. The app works without it.
 
 ## Architecture
