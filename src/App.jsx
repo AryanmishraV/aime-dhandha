@@ -146,6 +146,7 @@ export default function App() {
     buyerAvgDelayDays: '',
     hasDetailedCosts: false,
     orderDateIso: new Date().toISOString().slice(0, 10),
+    actualPaymentDateIso: '', // optional: set only when payment has actually been made
   });
 
   // Voice & UI helpers
@@ -1273,6 +1274,22 @@ export default function App() {
                               className="w-full rounded-lg border border-slate-300 px-2 py-1.5 text-slate-900"
                             />
                           </div>
+                          <div>
+                            <label className="mb-1 block font-medium text-slate-600">
+                              {t('Actual Payment Date (optional)')}
+                            </label>
+                            <input
+                              type="date"
+                              value={form.actualPaymentDateIso}
+                              onChange={(e) =>
+                                setForm((p) => ({ ...p, actualPaymentDateIso: e.target.value }))
+                              }
+                              className="w-full rounded-lg border border-slate-300 px-2 py-1.5 text-slate-900"
+                            />
+                            <p className="mt-1 text-[11px] text-slate-500">
+                              {t('Leave blank if not paid yet: tax-year effects then show as an estimate only.')}
+                            </p>
+                          </div>
                         </div>
                         <label className="flex items-center gap-2 pt-1 text-slate-700">
                           <input
@@ -1358,7 +1375,7 @@ export default function App() {
                           {result.metrics.effectiveWaitDays} {t('days')}
                         </div>
                         <div className="text-[11px] text-slate-500">
-                          ~{formatINR(result.metrics.financeCostEstimate)} {t('finance cost')}
+                          ~{formatINR(result.metrics.financeCostEstimate)} {t('finance cost')} · {t('illustrative 18% p.a.')}
                         </div>
                       </div>
                       <div className="rounded-xl bg-white/90 p-2.5">
