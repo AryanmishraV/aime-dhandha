@@ -56,6 +56,8 @@ import {
   detectAfterIntent,
 } from './engine/voiceModules';
 import { makeT } from './i18n/labels';
+import Hero3D from './ui/Hero3D.js';
+import { todayIso } from './engine/dateUtils.js';
 import { msg } from './i18n/messages';
 import {
   DEMO_PRESETS,
@@ -761,6 +763,8 @@ export default function App() {
         </div>
 
       </header>
+
+      <Hero3D asOfIso={todayIso()} lang={language} t={t} />
 
       {/* Navigation Tabs */}
       <nav className="sticky top-0 z-20 border-b border-slate-200 bg-white/95 backdrop-blur">
