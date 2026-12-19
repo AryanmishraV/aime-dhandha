@@ -1078,7 +1078,7 @@ export default function App() {
                             }
                             className="h-3.5 w-3.5 rounded text-indigo-600"
                           />
-                          {t('Written payment agreement exists (45-day cap; 15 days if unchecked)')}
+                          {t('Written payment agreement exists (entered term applies, up to 45 days; 15 days if unchecked)')}
                         </label>
                       </div>
                     )}
