@@ -25,15 +25,25 @@ const issueKeys = (r) => r.issues.map((i) => `${i.field}:${i.reason}`);
 
 // ---- Section 15 day-limit boundaries -------------------------------------------------------------
 
-test('written agreement: 45 days is within the cap, 46 days is not', () => {
-  const at45 = rules({ proposedCreditDays: 45 });
-  assert.equal(at45.status, 'COMPLIANT');
-  assert.equal(at45.statutoryLimitDays, 45);
-  assert.equal(at45.overdueDays, 0);
+test('written agreement: the agreed period applies up to the 45-day ceiling', () => {
+  for (const days of [15, 30, 44, 45]) {
+    const r = rules({ proposedCreditDays: days });
+    assert.equal(r.status, 'COMPLIANT', `${days} days`);
+    assert.equal(r.statutoryLimitDays, days, `${days} day agreed period`);
+    assert.equal(r.overdueDays, 0, `${days} days`);
+  }
 
   const at46 = rules({ proposedCreditDays: 46 });
   assert.equal(at46.status, 'EXCEEDS_STATUTORY_LIMIT');
+  assert.equal(at46.statutoryLimitDays, 45);
   assert.equal(at46.overdueDays, 1);
+});
+
+test('actual payment is late after a shorter written-agreement term', () => {
+  const r = rules({ proposedCreditDays: 30, actualPaymentDateIso: '2026-07-05' });
+  assert.equal(r.statutoryLimitDays, 30);
+  assert.equal(r.status, 'EXCEEDS_STATUTORY_LIMIT');
+  assert.equal(r.overdueDays, 4);
 });
 
 test('no written agreement: 15 days is within the cap, 16 days is not', () => {
