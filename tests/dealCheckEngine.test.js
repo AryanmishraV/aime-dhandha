@@ -177,8 +177,45 @@ test('defaulted statutory assumptions are recorded, not hidden', () => {
   const r = runDealCheck({ orderValue: 100000, expectedCost: 60000, creditDays: 30 });
   assert.ok(r.assumptions.defaultedInputs.some((s) => s.startsWith('businessType')));
   assert.ok(r.assumptions.defaultedInputs.some((s) => s.startsWith('hasWrittenAgreement')));
-  assert.ok(r.assumptions.defaultedInputs.some((s) => s.startsWith('orderDateIso')));
+  // No date is assumed: a missing acceptance date is reported as missing, not defaulted to today.
+  assert.ok(!r.assumptions.defaultedInputs.some((s) => /date/i.test(s)));
+  assert.equal(r.statutory.acceptance.status, 'MISSING');
+  assert.equal(r.statutory.taxTiming.statutoryDueDate, null);
+  assert.equal(r.statutory.taxTiming.deductionTaxYear, null);
   assert.deepEqual(runDealCheck(demoSafe).assumptions.defaultedInputs, []);
+});
+
+test('the order date alone never starts the Section 15 clock in a full deal check', () => {
+  const r = runDealCheck({ ...demo1, orderDateIso: '2026-06-01', asOfDateIso: '2026-12-19', actualPaymentDateIso: '2026-10-01' });
+  assert.equal(r.statutory.acceptance.status, 'MISSING');
+  assert.equal(r.statutory.taxTiming.deductionTaxYear, null);
+  assert.equal(r.statutory.taxTiming.statutoryDueDate, null);
+  // The day-count rule (60 days > 45) still applies, so the deal is still flagged.
+  assert.equal(r.statutory.status, 'EXCEEDS_STATUTORY_LIMIT');
+});
+
+test('delivery, objection and payment dates flow through to the statutory result', () => {
+  const r = runDealCheck({
+    ...demo1,
+    deliveryDateIso: '2026-06-01',
+    buyerObjection: 'none',
+    actualPaymentDateIso: '2026-10-01',
+    asOfDateIso: '2026-12-19',
+  });
+  assert.equal(r.statutory.acceptance.status, 'CONFIRMED');
+  assert.equal(r.statutory.taxTiming.statutoryDueDate, '2026-07-16');
+  assert.equal(r.statutory.taxTiming.deductionTaxYear, '2026-27');
+  assert.equal(r.statutory.overdueDays, 77); // 2026-07-16 to 2026-10-01
+});
+
+test('a future payment date or an unconfirmed objection status never yields a deduction year', () => {
+  const future = runDealCheck({ ...demo1, deliveryDateIso: '2026-06-01', buyerObjection: 'none', actualPaymentDateIso: '2027-01-15', asOfDateIso: '2026-12-19' });
+  assert.equal(future.statutory.taxTiming.status, 'FUTURE_PAYMENT_DATE');
+  assert.equal(future.statutory.taxTiming.deductionTaxYear, null);
+
+  const unconfirmed = runDealCheck({ ...demo1, deliveryDateIso: '2026-06-01', actualPaymentDateIso: '2026-10-01', asOfDateIso: '2026-12-19' });
+  assert.equal(unconfirmed.statutory.taxTiming.status, 'ACCEPTANCE_NOT_CONFIRMED');
+  assert.equal(unconfirmed.statutory.taxTiming.deductionTaxYear, null);
 });
 
 // ---- Invalid inputs -----------------------------------------------------------------------------

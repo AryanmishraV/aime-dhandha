@@ -4,6 +4,11 @@
 const ISO_DATE = /^(\d{4})-(\d{2})-(\d{2})$/;
 const DAY_MS = 86_400_000;
 
+/** True for undefined, null and blank strings: "not provided", as opposed to provided-but-invalid. */
+export function isBlank(value) {
+  return value === undefined || value === null || (typeof value === 'string' && value.trim() === '');
+}
+
 /** Parses a strict YYYY-MM-DD string into UTC-midnight milliseconds, or null if invalid. */
 export function parseIsoDate(value) {
   if (typeof value !== 'string') return null;

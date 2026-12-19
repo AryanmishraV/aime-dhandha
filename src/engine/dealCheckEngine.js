@@ -2,7 +2,6 @@
 // JavaScript computes all money, working capital, confidence, and thresholds — never an LLM.
 
 import { evaluateMsmeStatutoryRules, BUSINESS_TYPES } from './msmeRules.js';
-import { todayIso } from './dateUtils.js';
 
 /** Illustrative informal/working-capital borrowing cost (p.a.). Not a lender quote; override via options. */
 export const DEFAULT_FINANCING_RATE_ANNUAL = 0.18;
@@ -148,7 +147,9 @@ export function runDealCheck(input = {}, options = {}) {
   if (input.hasPreContractUdyam === undefined) assumptions.defaultedInputs.push('hasPreContractUdyam (assumed true)');
   if (input.hasWrittenAgreement === undefined) assumptions.defaultedInputs.push('hasWrittenAgreement (assumed true)');
   if (creditDaysInput === null) assumptions.defaultedInputs.push('creditDays (not provided)');
-  if (!input.orderDateIso) assumptions.defaultedInputs.push('orderDateIso (assumed today)');
+  // No date is ever assumed: the Section 15 clock starts at acceptance / deemed acceptance, which is derived only
+  // from delivery, objection and acceptance inputs. If those are missing, statutory.acceptance says so and no due
+  // date or deduction year is produced.
 
   // 1. Profit reality
   const estimatedProfit = orderValue - expectedCost;
@@ -173,8 +174,14 @@ export function runDealCheck(input = {}, options = {}) {
     hasWrittenAgreement: input.hasWrittenAgreement ?? true,
     proposedCreditDays: creditDays,
     balanceDueAmount: balanceReceivable,
-    orderDateIso: input.orderDateIso || todayIso(),
+    orderDateIso: input.orderDateIso,
+    invoiceDateIso: input.invoiceDateIso,
+    deliveryDateIso: input.deliveryDateIso,
+    acceptanceDateIso: input.acceptanceDateIso,
+    buyerObjection: input.buyerObjection,
+    objectionRemovedDateIso: input.objectionRemovedDateIso,
     actualPaymentDateIso: input.actualPaymentDateIso ?? null,
+    asOfDateIso: input.asOfDateIso || undefined,
   });
 
   // The three QuickStart inputs must all be present before any recommendation is shown.
